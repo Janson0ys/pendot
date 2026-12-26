@@ -9,6 +9,14 @@ Q_GUI_EXPORT void qt_handleKeyEvent(QWindow *window, QEvent::Type t, int k, Qt::
 static POINT fake={-1,-1};
 static BOOL WINAPI getPos(LPPOINT p){if(fake.x==-1)return FALSE;*p=fake;return TRUE;}
 static BOOL WINAPI setPos(int x,int y){fake={x,y};return TRUE;}
+// Windows answers WindowFromPoint only on the desktop the user sees, and Qt loses WS_VISIBLE in full screen on any other. Same rules here: front to back, skipping what lets clicks through.
+static HWND WINAPI windowAt(POINT p){
+    struct Find{POINT p;HWND hit;} f{p,nullptr};
+    EnumWindows([](HWND h,LPARAM a)->BOOL{auto *f=reinterpret_cast<Find*>(a);RECT r;
+        auto *w=QWidget::find(WId(h));
+        if(!(w?w->isVisible():bool(GetWindowLongW(h,GWL_STYLE)&WS_VISIBLE))||IsIconic(h)||(GetWindowLongW(h,GWL_EXSTYLE)&WS_EX_TRANSPARENT)||!GetWindowRect(h,&r)||!PtInRect(&r,f->p))return TRUE;
+        f->hit=h;return FALSE;},LPARAM(&f));
+    return f.hit;}
 static int patchImport(const wchar_t *mod,const char *name,void *fn){
     auto *b=reinterpret_cast<BYTE*>(GetModuleHandleW(mod));if(!b)return -1;
     auto *nt=reinterpret_cast<IMAGE_NT_HEADERS*>(b+reinterpret_cast<IMAGE_DOS_HEADER*>(b)->e_lfanew);
@@ -301,7 +309,7 @@ public:
         pen=new QPointingDevice("QA pen",77,QInputDevice::DeviceType::Stylus,QPointingDevice::PointerType::Pen,
             QInputDevice::Capability::Position|QInputDevice::Capability::Pressure|QInputDevice::Capability::Hover,1,3,QString(),QPointingDeviceUniqueId(),this);
         QWindowSystemInterface::registerInputDevice(pen);
-        log(QString("hooks %1 %2").arg(patchImport(L"qwindows.dll","GetCursorPos",(void*)getPos)).arg(patchImport(L"qwindows.dll","SetCursorPos",(void*)setPos)));
+        log(QString("hooks %1 %2 %3").arg(patchImport(L"qwindows.dll","GetCursorPos",(void*)getPos)).arg(patchImport(L"qwindows.dll","SetCursorPos",(void*)setPos)).arg(patchImport(L"snpendot.dll","WindowFromPoint",(void*)windowAt)));
         fake={600,400};
         QFile f(dir+"/script.txt");if(f.open(QIODevice::ReadOnly))lines=QString::fromUtf8(f.readAll()).split('\n');
         QTimer::singleShot(900,this,&Probe::step);

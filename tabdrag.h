@@ -1,9 +1,6 @@
 #pragma once
 #include "windowlayout.h"
 
-static QList<QWidget*> noteWindows();
-static QWidget *transferNote(QWidget *note,QWidget *target,bool whole);
-
 static QWidget *tabPaper(QTabBar *bar,int i){
     auto *w=bar->window();
     auto *split=paperSplitter(w);
@@ -81,13 +78,13 @@ struct DropSpot {
     }
 };
 
-// A non-activating, input-transparent tool window. All hit tests are in Qt
-// global coordinates; painting and invalidation use local coordinates.
+// A non-activating, input-transparent tool window. Keep window rectangles in
+// Qt global coordinates; painting and invalidation use local coordinates.
 class DropLayer final:public QWidget {
     struct Cell{QRect r;DropSpot spot;};
-    struct Peer{QPointer<QWidget> win;QRect bounds;QString name;};
+    struct Peer{QPointer<QWidget> win;QRect bounds;};
     QString name,other;
-    QRect own,panel;
+    QRect own,header,panel;
     int leftCut=0,rightCut=0;
     QList<Cell> cells;
     QList<Peer> peers;
@@ -119,7 +116,7 @@ class DropLayer final:public QWidget {
         peers.clear();cells.clear();
         for(auto *w:noteWindows())if(w!=win){
             const QRect bounds=w->isVisible() && !w->isMinimized()?area.bounds(w):QRect{};
-            peers<<Peer{w,bounds,label(w)};
+            peers<<Peer{w,bounds};
         }
         // Prefer a second notebook on this monitor for the whole-window button.
         std::stable_sort(peers.begin(),peers.end(),[&](const Peer &a,const Peer &b){
@@ -156,24 +153,20 @@ class DropLayer final:public QWidget {
             }
             return best->spot;
         }
-        for(const auto &peer:peers)if(peer.win && peer.bounds.contains(p))return {Drop::Join,0,-1,peer.win};
-        const bool edge=at.x()<width()/4 || at.x()>=width()*3/4;
-        if(own.contains(p) && !(edge && own.width()>width()*3/4))return {};
+        auto *hit=WorkArea::windowAt(monitor,p);
+        if(hit==parentWidget()){
+            if(header.contains(p))return {};
+            const bool edge=at.x()<width()/4 || at.x()>=width()*3/4;
+            if(!edge || own.width()<=width()*3/4)return {};
+        }else if(hit){
+            for(const auto &peer:peers)if(peer.win==hit)return {Drop::Join,0,-1,hit};
+        }
         const bool left=at.x()<width()/2;
         return {left?Drop::Left:Drop::Right,left?leftCut:rightCut};
     }
-    QRect preview()const{
-        if(hot.where==Drop::Whole)return rect();
-        if(hot.where==Drop::Join){
-            for(const auto &p:peers)if(p.win==hot.target)return p.bounds.intersected(geometry()).translated(-geometry().topLeft());
-            return {};
-        }
-        return hot.half(geometry()).translated(-geometry().topLeft());
-    }
-    QString beside()const{
-        const QRect dest=hot.half(geometry());
+    QString beside(const QRect &dest)const{
         if(!other.isEmpty() && (hot.cell>=0 || dest.intersects(own)))return other;
-        for(const auto &p:peers)if(dest.intersects(p.bounds))return p.name;
+        for(const auto &p:peers)if(p.win && dest.intersects(p.bounds))return label(p.win);
         return {};
     }
 public:
@@ -188,6 +181,13 @@ public:
         setAttribute(Qt::WA_TranslucentBackground);
         setAttribute(Qt::WA_ShowWithoutActivating);
         QFont f("Microsoft YaHei UI");f.setPixelSize(14);setFont(f);
+        // The tab row can be collapsed or shared by two panes.
+        if(auto *nav=part(win,"NavigationBar");nav && nav->isVisible())
+            header=QRect(nav->mapToGlobal(QPoint()),nav->size());
+        if(auto *bar=tabBars(win).value(0);bar && bar->isVisible()){
+            auto *row=bar->parentWidget();
+            header|=QRect(row->mapToGlobal(QPoint()),row->size());
+        }
         for(auto *w:noteWindows())if(auto *bar=w->findChild<DrawBar*>("PenDotShapeBar",Qt::FindDirectChildrenOnly))bar->yieldTo(this);
         follow(p);
         show();
@@ -208,28 +208,36 @@ protected:
         QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
         QFont big=font();big.setPixelSize(20);big.setWeight(QFont::DemiBold);
         const QFontMetrics fm(big);
-        auto write=[&](const QRect &r,const QString &s,bool target){
-            const QString text=fm.elidedText(s,Qt::ElideMiddle,qMax(0,r.width()-34));
+        auto preview=[&](const QRect &bounds,const QString &title,bool target,const QString &prefix={}){
+            const QRect visible=bounds.intersected(geometry()).translated(-geometry().topLeft());
+            if(visible.isEmpty())return;
+            const QRect r=visible.adjusted(5,5,-5,-5);
+            p.setPen(target?QPen(blue,3):QPen(QColor(0x9aa0a6),2,Qt::SolidLine));
+            p.setBrush(target?QColor(26,115,232,50):QColor(90,90,96,46));
+            if(!r.isEmpty())p.drawRoundedRect(r,10,10);
+            const int available=qMax(0,r.width()-34-fm.horizontalAdvance(prefix));
+            const QString text=prefix+fm.elidedText(title,Qt::ElideMiddle,available);
             if(text.isEmpty())return;
             QRect label(0,0,fm.horizontalAdvance(text)+34,fm.height()+14);
-            label.moveCenter(r.center());
+            label.moveCenter(visible.center());
+            // A window spanning monitors may expose less than the prefix here.
+            label.moveLeft(qBound(0,label.left(),qMax(0,width()-label.width())));
+            label.moveTop(qBound(0,label.top(),qMax(0,height()-label.height())));
             p.setPen(QPen(target?look.accent:look.line,1));p.setBrush(bg);
             p.drawRoundedRect(QRectF(label).adjusted(.5,.5,-.5,-.5),8,8);
             p.setFont(big);p.setPen(target?look.accent:look.quiet);
             p.drawText(label,Qt::AlignCenter,text);
         };
-        if(hot.where!=Drop::None){
-            const QRect r=preview().adjusted(5,5,-5,-5);
-            p.setPen(QPen(blue,3));p.setBrush(QColor(26,115,232,50));p.drawRoundedRect(r,10,10);
-            write(r,name,true);
-            if(hot.where==Drop::Left || hot.where==Drop::Right){
-                const QString next=beside();
-                if(!next.isEmpty()){
-                    const QRect o=hot.half(geometry(),true).translated(-geometry().topLeft()).adjusted(5,5,-5,-5);
-                    p.setPen(Qt::NoPen);p.setBrush(QColor(90,90,96,46));p.drawRoundedRect(o,10,10);
-                    write(o,next,false);
-                }
-            }
+        if(hot.where==Drop::Whole){
+            preview(geometry(),QStringLiteral("合成一个窗口"),true);
+        }else if(hot.where==Drop::Join){
+            if(monitor && hot.target)
+                preview(WorkArea(monitor).bounds(hot.target),label(hot.target),true,QStringLiteral("合到 "));
+        }else if(hot.where==Drop::Left || hot.where==Drop::Right){
+            const QRect dest=hot.half(geometry());
+            preview(dest,name,true);
+            const QString next=beside(dest);
+            if(!next.isEmpty())preview(hot.half(geometry(),true),next,false);
         }
         p.setPen(QPen(look.line,1));p.setBrush(bg);
         p.drawRoundedRect(QRectF(panel).adjusted(.5,.5,-.5,-.5),18,18);

@@ -3,7 +3,7 @@
 #include <QSplitter>
 
 static QList<QWidget*> noteWindows();   // includes windows temporarily hidden by the shelf
-static bool creatingNoteWindow();
+static bool creatingNoteWindow=false;
 
 static QString tabTitle(QTabBar *bar, int i) {
     QString t=bar->tabText(i);
@@ -117,14 +117,12 @@ public:
     }
 };
 
-#include "tabdrag.h"
-
 class WindowMemory final:public QObject {
     QWidget *w;
     QTimer timer;
     bool ready=false,canRestore=true;
     bool alone()const{
-        if(creatingNoteWindow())return false;
+        if(creatingNoteWindow)return false;
         const auto windows=noteWindows();
         return windows.size()==1 && windows.first()==w;
     }

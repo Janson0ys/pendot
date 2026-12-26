@@ -429,6 +429,7 @@ public:
 #include "selection.h"
 #include "memory.h"
 #include "transfer.h"
+#include "tabdrag.h"
 class Watcher final : public QObject {
     Board board;
 public:

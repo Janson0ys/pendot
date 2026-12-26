@@ -2,11 +2,10 @@
 #include "routing.h"
 
 static bool closePaper(QWidget *v){
-    auto *bar=paperBar(v);
-    if(!bar || papersIn(v->window()).size()<2)return false;
-    const int index=static_cast<QStackedWidget*>(v->parentWidget())->indexOf(v);
+    const PaperTab tab(v);
+    if(!tab.bar || papersIn(v->window()).size()<2)return false;
     QPointer<QWidget> check=v;
-    return QMetaObject::invokeMethod(bar,"tabCloseRequested",Qt::DirectConnection,Q_ARG(int,index)) && !check;
+    return QMetaObject::invokeMethod(tab.bar,"tabCloseRequested",Qt::DirectConnection,Q_ARG(int,tab.index)) && !check;
 }
 
 static bool closeNotebookWindow(QWidget *w){
@@ -27,12 +26,12 @@ static QWidget *openPaper(const Notebook &book,QWidget *target,bool &safeToRetry
     if(auto *v=load.view.data()){
         auto *w=v->window();
         auto *idx=NotebookIndex::of(w);
-        auto *bar=paperBar(v);
-        if(bar && idx && idx->confirms(v,book) && (target?w==target:!before.contains(w)))return v;
+        const PaperTab tab(v);
+        if(tab.bar && idx && idx->confirms(v,book) && (target?w==target:!before.contains(w)))return v;
         // A viewport appeared but either its location or its identity failed
         // verification. Don't open a second copy on top of an uncertain first.
         safeToRetry=false;
-        if(bar && !bar->tabText(static_cast<QStackedWidget*>(v->parentWidget())->indexOf(v)).startsWith("* ")){
+        if(tab.bar && !tab.modified()){
             if(papersIn(w).size()>1)safeToRetry=closePaper(v);
             else if(!before.contains(w))safeToRetry=closeNotebookWindow(w);
         }
@@ -79,10 +78,8 @@ class NoteTransfer {
         if(!source || (joining && !target))return false;
         if(all && papersIn(source).size()!=items.size())return false;
         for(const auto &item:std::as_const(items)){
-            auto *b=item.view?paperBar(item.view):nullptr;
-            if(!b || findPaper(item.book)!=item.view)return false;
-            const int i=static_cast<QStackedWidget*>(item.view->parentWidget())->indexOf(item.view);
-            if(b->tabText(i).startsWith("* "))return false;
+            const PaperTab tab(item.view);
+            if(!tab.bar || findPaper(item.book)!=item.view || tab.modified())return false;
         }
         return true;
     }
@@ -149,7 +146,7 @@ public:
 
 static QWidget *transferNote(QWidget *note,QWidget *target,bool whole){
     static bool busy=false;
-    if(busy || !paperBar(note) || note->window()==target || (whole && !target))return nullptr;
+    if(busy || !PaperTab(note).bar || note->window()==target || (whole && !target))return nullptr;
     QScopedValueRollback<bool> guard(busy,true);
     return NoteTransfer(note,target,whole).run();
 }

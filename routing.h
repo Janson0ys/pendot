@@ -27,11 +27,6 @@ class WindowRouter {
             w->overrideWindowFlags(flags & ~Qt::WindowType_Mask);
         }
     }
-    static void choose(QWidget *to){
-        if(!to)return;
-        destination=to;
-        route(to);
-    }
     static void redirect(QWidget *v){
         if(launcher && launcher->isVisible())destination=v->window();
         QTimer::singleShot(0,v,[v]{activatePaper(v);});
@@ -41,17 +36,21 @@ class WindowRouter {
         if(!QThread::isMainThread())return;
         if(caller==launcher || caller==back){
             if(internal)return;
-            const auto method=QMetaObjectPrivate::signal(caller->metaObject(),index);
-            const auto name=method.name();
+            const auto name=QMetaObjectPrivate::signal(caller->metaObject(),index).name();
+            QWidget *to=nullptr;
             if(caller==back){
-                if(name=="clicked")choose(owner);
+                if(name=="clicked")to=owner;
             }else if(name=="notebookSelected" && args && args[1]){
                 const auto book=Notebook::read(*static_cast<const QString*>(args[1]));
                 auto *v=findPaper(book);
-                choose(v?v->window():owner.data());
+                to=v?v->window():owner.data();
             }else if(name=="returnToMainWindowRequested" || name=="createNewPaged" ||
                      name=="createNewEdgeless" || name=="openPdfRequested" || name=="openNotebookRequested"){
-                choose(owner);
+                to=owner;
+            }
+            if(to){
+                destination=to;
+                route(to);
             }
             return;
         }
@@ -154,7 +153,7 @@ public:
     static bool open(QWidget *where,const QString &path){
         auto *l=shelf();
         if(!l || internal)return false;
-        QScopedValueRollback<bool> guard(internal,true),creating(makingWindow,!where);
+        QScopedValueRollback<bool> guard(internal,true),creating(creatingNoteWindow,!where);
         route(where);
         const bool ok=QMetaObject::invokeMethod(l,"notebookSelected",Qt::DirectConnection,Q_ARG(QString,path));
         restoreFlags();
