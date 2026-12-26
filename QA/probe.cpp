@@ -32,8 +32,17 @@ class Probe final:public QObject{
     QPointingDevice *pen;
     bool penCursor=true,penMouse=true;int startTries=0;
     void log(const QString &s){QFile f(dir+"/log.txt");if(f.open(QIODevice::Append))f.write((s+"\n").toUtf8());}
+    QPointer<QWidget> chosen;
+    static QList<QWidget*> windows(){   // notebook windows, left to right
+        QList<QWidget*> l;for(auto *w:QApplication::topLevelWidgets())if(w->inherits("MainWindow")&&w->isVisible())l<<w;
+        std::sort(l.begin(),l.end(),[](QWidget*a,QWidget*b){return a->x()!=b->x()?a->x()<b->x():a<b;});return l;
+    }
+    static QStringList tabs(QWidget *w){
+        QStringList t;for(auto *b:w->findChildren<QTabBar*>())if(b->inherits("TabBar"))for(int i=0;i<b->count();++i)t<<(i==b->currentIndex()?"*":"")+b->tabText(i);return t;
+    }
     QWidget *main(){
         QWidget *r=nullptr;
+        if(chosen&&chosen->isVisible())return chosen;
         for(auto *w:QApplication::topLevelWidgets())if(w->inherits("MainWindow")&&w->isVisible()){r=w;if(w==QApplication::activeWindow())break;}
         return r;
     }
@@ -58,9 +67,14 @@ class Probe final:public QObject{
                 if(b->tabText(i).endsWith(t.mid(2)))return b->mapTo(w,b->tabRect(i).center()-QPoint(b->tabRect(i).width()/5,0));
             log("  ERR no tab "+t);return {};
         }
+        if(t[0]=='n'){   // n: the note's name in the top bar
+            w=main();for(auto *b:w->findChildren<QPushButton*>())if(b->isVisible()&&b->parentWidget()->inherits("NavigationBar")&&!b->text().isEmpty())return b->mapTo(w,b->rect().center());
+            log("  ERR no name");return {};
+        }
         auto n=t.mid(2).split(',');
         if(n.size()<2){log("  ERR bad place "+t);w=nullptr;return {};}QPointF p(n[0].toDouble(),n[1].toDouble());
         if(t[0]=='w'||t[0]=='W'){w=main();return t[0]=='W'?p:QPointF(p.x()*w->width(),p.y()*w->height());}
+        if(t[0]=='G'){w=main();return w->mapFromGlobal(p);}   // a place on the screen
         QWidget *a=QApplication::activeWindow();
         if(t[0]=='s'){w=a;return QPointF(p.x()*w->width(),p.y()*w->height());}
         auto *v=cur();w=v;if(!v)return {};
@@ -124,6 +138,30 @@ class Probe final:public QObject{
         if(c=="gap"){gap=a[0].toInt();return 1;}
         if(c=="state"){state();return 1;}
         if(c=="note"){return 1;}
+        if(c=="windows"){   // every notebook window: place, tabs, tool, pen colour
+            for(auto *w:windows()){
+                QString s=QString("  win %1,%2 %3x%4%5%6 tabs[%7]").arg(w->x()).arg(w->y()).arg(w->width()).arg(w->height()).arg(w->isMaximized()?" max":"").arg(w->isFullScreen()?" full":"").arg(tabs(w).join("|"));
+                for(auto *b:w->findChildren<QAbstractButton*>())if(b->inherits("ToolButton")&&b->isVisible()&&b->isChecked())s+=" btn["+b->toolTip()+"]";
+                for(auto *b:w->findChildren<QWidget*>())if(b->inherits("ColorPresetButton")&&b->property("selected").toBool()&&QString(b->parentWidget()->metaObject()->className())=="PenSubToolbar")s+=" pen="+b->property("color").value<QColor>().name();
+                log(s+(w==QApplication::activeWindow()?" active":""));}
+            for(auto *w:QApplication::topLevelWidgets())if(w->inherits("MainWindow")&&!w->isVisible())log("  hidden tabs["+tabs(w).join("|")+"]");
+            for(auto *w:QApplication::topLevelWidgets())if(w->inherits("Launcher"))log(QString("  launcher visible=%1").arg(w->isVisible()));
+            {const QRect g=QGuiApplication::primaryScreen()->availableGeometry();log(QString("  screen %1,%2 %3x%4").arg(g.x()).arg(g.y()).arg(g.width()).arg(g.height()));}
+            return 1;}
+        if(c=="pick"||c=="shelfback"){   // what a click on the shelf does
+            QWidget *la=nullptr;for(auto *w:QApplication::topLevelWidgets())if(w->inherits("Launcher"))la=w;if(!la){log("  ERR no shelf");return gap;}
+            const QString f=c=="pick"?dir+"/"+a[0]+".snb":QString();
+            QTimer::singleShot(0,la,[la,f]{if(f.isEmpty())QMetaObject::invokeMethod(la,"returnToMainWindowRequested",Qt::DirectConnection);else QMetaObject::invokeMethod(la,"notebookSelected",Qt::DirectConnection,Q_ARG(QString,f));});return 1000;}
+        if(c=="nonative"){QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);return 1;}
+        if(c=="dialogtext"){auto *d=QApplication::activeModalWidget();auto *l=d?d->findChild<QLineEdit*>("fileNameEdit"):nullptr;if(l)l->setText(dir+"/"+a[0]);else log("  ERR no file dialog");return gap;}
+        if(c=="pencolor"){   // the n-th colour button of the pen, left to right
+            QList<QWidget*> l;for(auto *b:m->findChildren<QWidget*>())if(b->inherits("ColorPresetButton")&&b->isVisible()&&QString(b->parentWidget()->metaObject()->className())=="PenSubToolbar")l<<b;
+            std::sort(l.begin(),l.end(),[](QWidget*a,QWidget*b){return a->x()<b->x();});
+            if(auto *b=l.value(a[0].toInt())){const QPointF p=QRectF(b->rect()).center();raw(b,p,0,false);raw(b,p,1,false);raw(b,p,2,false);}else log("  ERR no colour");return gap;}
+        if(c=="use"){   // work in the window that has this tab, "-" for the active one
+            chosen=nullptr;if(a[0]=="-")return 1;
+            for(auto *w:windows())for(auto &t:tabs(w))if(t.endsWith(a[0]))chosen=w;
+            if(!chosen)log("  ERR no window with "+a[0]);else{chosen->activateWindow();}return gap;}
         if(c=="pencursor"){penCursor=a[0].toInt();return 1;}
         if(c=="penmouse"){penMouse=a[0].toInt();return 1;}
         if(c=="cursor"){fake={a[0].toInt(),a[1].toInt()};return 1;}

@@ -41,7 +41,7 @@ def run(slot,name,script,books=('QaA',),plug=None,timeout=75,prefs=None,env=None
     if prefs is not None:(r/'preferences.ini').write_text(prefs,'utf8')
     exe=Q/'app'/('sn%d.exe'%slot);e=dict(os.environ)
     pdir=plug or (SRC/'plugins')
-    e.update(QT_PLUGIN_PATH=f"{pdir};{Q/'probe'}",QT_QPA_GENERIC_PLUGINS='snpendot,qaprobe',SN_PENDOT_HOST=str(exe),SN_PENDOT_STATUS=str(r/'last-canvas.txt'),QA_DIR=str(r).replace('\\','/'))
+    e.update(QT_PLUGIN_PATH=f"{pdir};{Q/'probe'}",QT_QPA_GENERIC_PLUGINS='snpendot,qaprobe',SN_PENDOT_HOST=str(exe),SN_PENDOT_STATUS=str(r/'last-canvas.txt'),QA_DIR=str(r).replace('\\','/'),SN_PENDOT_APP=f'SpeedyNQA{slot}')
     if nowait:e['QA_NOWAIT']='1'
     e.update(env or {})
     if not keep:
