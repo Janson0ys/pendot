@@ -3,10 +3,8 @@
 #include "shelficons.h"
 #include <QAccessible>
 #include <QAbstractButton>
-#include <QApplication>
 #include <QElapsedTimer>
 #include <QLabel>
-#include <QMimeData>
 #include <QScrollBar>
 #include <QSignalBlocker>
 #include <QThreadPool>
@@ -15,7 +13,6 @@
 #include <QEvent>
 #include <QMouseEvent>
 #include <QTabletEvent>
-#include <QDropEvent>
 
 namespace Shelf {
 struct Item {
@@ -372,7 +369,7 @@ class Canvas final:public QWidget {
             else card(p,{x+12,y+8,7,28},ink(it.colour),ink(it.colour),2);
             const int area=w-120,folder=x+32+area*38/100,n=x+32+area*64/100,time=x+32+area*78/100;
             title(p,t,{x+32,y,folder-x-42,44},false);
-            text(p,{folder,y,n-folder-8,44},location(it),c.sub,13);
+            if(flat||t.recent())text(p,{folder,y,n-folder-8,44},location(it),c.sub,13);   // elsewhere every row would say the same
             text(p,{n,y,time-n-8,44},info,it.note.broken?c.warn:c.sub,13);
             text(p,{time,y,t.more.left()-time,44},when,c.sub,13);
         }else if(t.recent()){
@@ -557,7 +554,10 @@ class Canvas final:public QWidget {
         else if(e->type()==QEvent::TabletRelease)release(p);
         else moving(p);
     }
-    void leaveEvent(QEvent *)override{hover=-1;update();}
+    void leaveEvent(QEvent *)override{
+        if(!down)here={-1,-1};
+        hover=-1;update();
+    }
     void wheelEvent(QWheelEvent *e)override{
         const int dy=e->pixelDelta().y()?e->pixelDelta().y():qRound(e->angleDelta().y()*.75);
         scroll->setValue(offset()-dy);
@@ -704,6 +704,12 @@ public:
     Item itemAt(QPoint global)const{
         const int i=hit(mapFromGlobal(global));
         return i>=0?tiles[i].item:Item{};
+    }
+    bool menuHere(){
+        if(down||busy||!rect().contains(here))return false;
+        const int i=hit(here);
+        if(menu)menu(i<0?Item{}:tiles[i].item,mapToGlobal(here));
+        return true;
     }
     void highlight(QString absolutePath){
         if(target!=absolutePath){target=std::move(absolutePath);update();}

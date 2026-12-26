@@ -1035,6 +1035,7 @@ class Panel final:public QWidget {
         const auto r=QRect(side()+margin,56,qMax(0,end-side()-margin),44);
         p.drawText(r,Qt::AlignVCenter,p.fontMetrics().elidedText(label,Qt::ElideRight,r.width()));
     }
+    static bool sideKey(const QKeyEvent *e){return e->key()==Qt::Key_F5&&e->modifiers()==(Qt::ControlModifier|Qt::ShiftModifier);}
     bool keys(QObject *receiver,QKeyEvent *e){
         const auto k=e->key();
         const auto mods=e->modifiers();
@@ -1056,6 +1057,12 @@ class Panel final:public QWidget {
         if((mods==Qt::ControlModifier&&k==Qt::Key_F)||(!editing&&mods==Qt::NoModifier&&k==Qt::Key_Slash)){
             search->setFocus();search->selectAll();return true;
         }
+        if(sideKey(e)){   // the pen's lower button, a menu here as on the page
+            if(!e->isAutoRepeat()&&!canvas->menuHere()&&tree->isVisible())
+                emit tree->customContextMenuRequested(tree->viewport()->mapFromGlobal(QCursor::pos()));
+            return true;
+        }
+        if(mods==Qt::ControlModifier&&k==Qt::Key_Z&&!editing&&undo){undoButton->click();return true;}
         if(k==Qt::Key_Escape){
             if(canvas->cancelDrag())return true;
             if(!search->text().isEmpty()){search->clear();canvas->setFocus();}
@@ -1101,6 +1108,7 @@ class Panel final:public QWidget {
             if(auto *dest=obj->findChild<QLineEdit*>())dest->setText(packageDest);
         if((t==QEvent::DragEnter||t==QEvent::DragMove||t==QEvent::Drop)&&obj->isWidgetType()&&
            static_cast<QWidget*>(obj)->window()==launcher)return externalDrop(static_cast<QDropEvent*>(e));
+        if(t==QEvent::KeyPress&&popup&&obj==popup&&sideKey(static_cast<QKeyEvent*>(e))){popup->close();return true;}
         if(t==QEvent::KeyPress&&obj->isWidgetType()&&static_cast<QWidget*>(obj)->window()==launcher&&
            !QApplication::activePopupWidget()&&!QApplication::activeModalWidget()&&keys(obj,static_cast<QKeyEvent*>(e))){
             e->accept();return true;

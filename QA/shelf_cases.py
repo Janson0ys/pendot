@@ -115,6 +115,9 @@ sh('sh-export',pick('note:随手记','导出','PDF…')+"@shelf\n@grab a\nkey Es
 sh('sh-broken',"@items\n@grab a\n@tap note:坏的\nwait 500\nwindows\n@menu note:坏的\n@entries\n",items(['recent:QaA','note:随手记','note:坏的']),lambda r,o:ex(wsets(o)[-1]['shelf'],'a damaged note was opened')+ex('打开(off)' in said(o,'entries')[0] or '打开|' not in said(o,'entries')[0]+'|','entries '+said(o,'entries')[0]),lib={'随手记':dict(last_modified='2099-01-01T10:00:00'),'坏的':dict(broken=1)})
 # outside the library, the old shelf, a library that is not there
 sh('sh-adopt',"@tap PenDotShelf.nav.outside\n@items\n@grab a\n"+pick('note:QaA','移进书库…')+"@tap PenDotMove.ok\nwait 700\n@shelf\n@tap PenDotShelf.nav.all\n@items\n@tap note:QaA\nwait 900\nwindows\n",says('items',lambda g:g[0]=='note:QaA' and 'note:QaA' in g[1].split('|')),disk(*DISK,'QaA.snb'),opened('*QaA'),ink_('lib/QaA',3,2,2),lambda r,o:ex(not (r/'QaA.snb').exists(),'still at the old place'),first=DRAW)
+# the pen's lower button and key 2 of the tablet send shortcuts, not clicks
+sh('sh-side',"@point note:清单\nkey F5 cs\nwait 200\n@entries\n@shelf\n@grab a\nkey F5 cs\nwait 200\n@shelf\n@point at:0.6,0.95\nkey F5 cs\nwait 200\n@entries\nkey Escape\n",says('entries',lambda g:'重命名…' in g[0] and '新建文件夹…' in g[1]),says('shelf',lambda g:'popup[Q' in g[0].replace('popup[Shelf','popup[Q') and 'popup[]' in g[1]))
+sh('sh-undo-key',drag('note:随手记','folder:电路')+"key Z c\nwait 900\n@shelf\n@items\n",disk(*DISK),items(['recent:QaA','folder:电路','folder:数学','note:清单'],HOME),toasted('已撤销'))
 # order and view stay as they were left
 sh('sh-remember',SO%'名字'+"@tap PenDotShelf.list\n",lambda r,o:(lambda t:ex(all(x in t for x in ('list=true','sort=2','descending=false')),'kept '+repr(t)))((r/'preferences.ini').read_text('utf8')))
 sh('sh-remembered',"@items\n@grab a\n",items(HOME[:3]+['note:清单','note:随手记']),prefs='[shelf]\nlist=true\nsort=2\ndescending=false\n')

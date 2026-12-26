@@ -56,6 +56,7 @@ struct ShelfProbe {
             auto *t=named("PenDotShelf.toast");auto *f=QApplication::focusWidget();auto *p=QApplication::activePopupWidget();auto *m=QApplication::activeModalWidget();
             log(QString("  shelf %1 on[%2] toast[%3] focus[%4] popup[%5] modal[%6]").arg(s?s->isVisible()?"open":"hidden":"none",on.join("|"),t&&t->isVisible()?words(t):QString(),f?f->objectName():QString(),p?p->metaObject()->className():"",m?m->objectName().isEmpty()?QString(m->metaObject()->className()):m->objectName():QString()));return 1;}
         if(c=="see"){auto *w=named(a);log("  see "+a+"="+(w&&w->isVisible()?"1 ":"0 ")+(w?words(w):QString()));return 1;}
+        if(c=="point"){QWidget *w=nullptr;QPointF p;if(find(a,w,p))raw(w,p,0,true,Qt::LeftButton);return 100;}
         if(c=="tap"||c=="pentap"){click(a,c=="pentap");return 350;}
         if(c=="ctrl"){click(a,false,Qt::LeftButton,0,true);return 200;}
         if(c=="menu"||c=="penmenu"){click(a,c=="penmenu",Qt::RightButton);return 300;}
