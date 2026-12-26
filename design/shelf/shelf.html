@@ -1,0 +1,1780 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>圆点书架</title>
+<style>
+  :root {
+    --bg-app: #F4F5F7;
+    --bg-sidebar: #EAECEF;
+    --bg-surface: #FFFFFF;
+    --line: #D9DCE1;
+    --text-main: #1B1B1B;
+    --text-sub: #5A6068;
+    --accent: #1A73E8;
+    --btn-primary: #1B1B1B;
+
+    --spine-circuit: #3F6B8C;
+    --spine-math: #4E7D5B;
+    --spine-english: #B5653A;
+    --spine-calligraphy: #8A5A83;
+    --spine-gold: #B08A2E;
+    --spine-slate: #5B6470;
+    --spine-red: #A34848;
+    --spine-teal: #2F7F86;
+    --spine-olive: #687849;
+
+    --fs-12: 12px;
+    --fs-13: 13px;
+    --fs-14: 14px;
+    --fs-16: 16px;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    width: 1600px;
+    height: 1000px;
+    overflow: hidden;
+    background: var(--bg-app);
+    color: var(--text-main);
+    font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    font-size: var(--fs-14);
+    line-height: 1.4;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .app {
+    width: 1600px;
+    height: 1000px;
+    display: flex;
+    background: var(--bg-app);
+  }
+
+  /* ============ 左栏 232px ============ */
+  .sidebar {
+    width: 232px;
+    height: 1000px;
+    flex-shrink: 0;
+    background: var(--bg-sidebar);
+    border-right: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+  }
+
+  .brand {
+    height: 56px;
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+
+  .brand-title {
+    font-size: var(--fs-16);
+    font-weight: 600;
+    color: var(--text-main);
+    letter-spacing: 0.2px;
+  }
+
+  .sidebar-return-wrap {
+    padding: 0 12px 8px 12px;
+    flex-shrink: 0;
+  }
+
+  .return-btn {
+    width: 100%;
+    height: 36px;
+    padding: 0 12px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: var(--text-sub);
+    font-size: var(--fs-13);
+    font-weight: 400;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .return-btn svg {
+    color: var(--text-sub);
+    flex-shrink: 0;
+  }
+
+  .nav-list {
+    padding: 0 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .nav-item {
+    height: 36px;
+    padding: 0 12px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: var(--fs-14);
+    color: var(--text-main);
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .nav-item svg {
+    color: var(--text-sub);
+    flex-shrink: 0;
+  }
+
+  .nav-item.active {
+    background: var(--bg-surface);
+    color: var(--text-main);
+    font-weight: 600;
+  }
+
+  .nav-item.active svg {
+    color: var(--accent);
+  }
+
+  .sidebar-divider {
+    height: 1px;
+    background: var(--line);
+    margin: 16px 16px 12px 16px;
+    flex-shrink: 0;
+  }
+
+  .tree-section {
+    flex: 1;
+    padding: 0 12px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .tree-heading {
+    height: 28px;
+    padding: 0 8px;
+    display: flex;
+    align-items: center;
+    font-size: var(--fs-12);
+    font-weight: 600;
+    color: var(--text-sub);
+    margin-bottom: 4px;
+  }
+
+  .tree-item {
+    height: 36px;
+    padding: 0 8px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: var(--fs-13);
+    color: var(--text-main);
+    cursor: pointer;
+  }
+
+  .tree-item.child {
+    padding-left: 32px;
+    color: var(--text-main);
+    position: relative;
+  }
+
+  .tree-item.child::before {
+    content: "";
+    position: absolute;
+    left: 16px;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: var(--line);
+  }
+
+  .tree-chevron {
+    width: 16px;
+    height: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-sub);
+    flex-shrink: 0;
+  }
+
+  .tree-folder-icon {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    display: block;
+  }
+
+  .tree-label {
+    flex: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .sidebar-footer {
+    border-top: 1px solid var(--line);
+    padding: 8px 12px 12px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .trash-row {
+    height: 36px;
+    padding: 0 12px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: var(--fs-13);
+    color: var(--text-sub);
+    cursor: pointer;
+  }
+
+  .path-row {
+    height: 24px;
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: var(--fs-12);
+    color: var(--text-sub);
+    font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  }
+
+  /* ============ 右侧主区域 1368px ============ */
+  .main {
+    width: 1368px;
+    height: 1000px;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-app);
+  }
+
+  /* 顶栏 56px */
+  .topbar {
+    height: 56px;
+    padding: 0 24px;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+
+  .topbar-left {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .icon-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-sub);
+    cursor: pointer;
+  }
+
+  .icon-btn.disabled {
+    color: #B4B9C2;
+    cursor: default;
+  }
+
+  .page-title {
+    margin-left: 8px;
+    font-size: var(--fs-16);
+    font-weight: 600;
+    color: var(--text-main);
+  }
+
+  .topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .search-box {
+    width: 268px;
+    height: 36px;
+    padding: 0 12px;
+    background: var(--bg-surface);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-sub);
+    font-size: var(--fs-13);
+  }
+
+  .btn {
+    height: 36px;
+    padding: 0 12px;
+    border-radius: 6px;
+    border: 1px solid var(--line);
+    background: var(--bg-surface);
+    color: var(--text-main);
+    font-size: var(--fs-13);
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .btn-primary {
+    background: var(--btn-primary);
+    border-color: var(--btn-primary);
+    color: #FFFFFF;
+    padding: 0 16px;
+  }
+
+  /* 二级栏 44px */
+  .subbar {
+    height: 44px;
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+
+  .summary-text {
+    font-size: var(--fs-13);
+    color: var(--text-sub);
+  }
+
+  .subbar-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .sort-btn {
+    height: 36px;
+    padding: 0 12px;
+    background: var(--bg-surface);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: var(--fs-13);
+    color: var(--text-main);
+    cursor: pointer;
+  }
+
+  .segmented {
+    height: 36px;
+    padding: 2px;
+    background: var(--bg-sidebar);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .seg-item {
+    width: 30px;
+    height: 30px;
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-sub);
+    cursor: pointer;
+  }
+
+  .seg-item.active {
+    background: var(--bg-surface);
+    color: var(--text-main);
+  }
+
+  /* 内容区 */
+  .content {
+    flex: 1;
+    padding: 12px 24px 0 24px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  .section-title {
+    font-size: var(--fs-14);
+    font-weight: 600;
+    color: var(--text-main);
+    margin-bottom: 12px;
+  }
+
+  /* ============ 继续写 3 张横卡 ============ */
+  .continue-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 16px;
+  }
+
+  .continue-card {
+    height: 148px;
+    padding: 12px;
+    background: var(--bg-surface);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    display: flex;
+    align-items: stretch;
+    gap: 16px;
+    cursor: pointer;
+  }
+
+  .continue-card.is-open {
+    border-color: var(--accent);
+  }
+
+  .continue-thumb {
+    width: 96px;
+    height: 124px;
+    flex-shrink: 0;
+    background: var(--bg-surface);
+    border: 1px solid var(--line);
+    border-radius: 2px 4px 4px 2px;
+    overflow: hidden;
+    display: flex;
+  }
+
+  .continue-thumb .spine-bar {
+    width: 6px;
+    height: 100%;
+    flex-shrink: 0;
+  }
+
+  .continue-thumb .page-canvas {
+    flex: 1;
+    height: 100%;
+    background: #FFFFFF;
+  }
+
+  .continue-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 4px 0;
+  }
+
+  .continue-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .continue-name {
+    font-size: var(--fs-14);
+    font-weight: 600;
+    color: var(--text-main);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .open-indicator {
+    font-size: var(--fs-12);
+    font-weight: 600;
+    color: var(--accent);
+    flex-shrink: 0;
+  }
+
+  .continue-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: var(--fs-12);
+    color: var(--text-sub);
+  }
+
+  .continue-time {
+    font-size: var(--fs-12);
+    color: var(--text-sub);
+  }
+
+  /* ============ 文件夹 4 张白底平卡 ============ */
+  .folder-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 16px;
+  }
+
+  .folder-card {
+    height: 68px;
+    padding: 0 16px;
+    background: var(--bg-surface);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    cursor: pointer;
+  }
+
+  .folder-icon-solid {
+    width: 28px;
+    height: 28px;
+    flex-shrink: 0;
+    display: block;
+  }
+
+  .folder-text {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .folder-name {
+    font-size: var(--fs-14);
+    font-weight: 600;
+    color: var(--text-main);
+  }
+
+  .folder-count {
+    font-size: var(--fs-12);
+    color: var(--text-sub);
+  }
+
+  /* ============ 笔记网格 6 列 ============ */
+  .notes-grid {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    column-gap: 20px;
+    row-gap: 24px;
+  }
+
+  .note-card {
+    display: flex;
+    flex-direction: column;
+    cursor: pointer;
+  }
+
+  .cover-slot {
+    height: 272px;
+    display: flex;
+    align-items: flex-end;
+  }
+
+  .note-cover {
+    position: relative;
+    width: 100%;
+    height: 272px;
+    background: var(--bg-surface);
+    border: 1px solid var(--line);
+    border-radius: 2px 4px 4px 2px;
+    overflow: hidden;
+    display: flex;
+  }
+
+  .note-cover.landscape {
+    height: 148px;
+  }
+
+  .note-card.is-open .note-cover {
+    border-color: var(--accent);
+  }
+
+  .note-cover .spine-bar {
+    width: 8px;
+    height: 100%;
+    flex-shrink: 0;
+  }
+
+  .note-cover .page-canvas {
+    flex: 1;
+    height: 100%;
+    background: #FFFFFF;
+    position: relative;
+  }
+
+  .pdf-mark {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    padding: 0 4px;
+    height: 20px;
+    line-height: 18px;
+    background: #F4F5F7;
+    border: 1px solid var(--line);
+    border-radius: 2px;
+    font-size: var(--fs-12);
+    font-weight: 600;
+    color: var(--text-sub);
+    letter-spacing: 0.3px;
+  }
+
+  .note-footer {
+    margin-top: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .note-title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .note-name {
+    font-size: var(--fs-14);
+    font-weight: 600;
+    color: var(--text-main);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .note-meta {
+    font-size: var(--fs-12);
+    color: var(--text-sub);
+  }
+
+  .star-icon {
+    flex-shrink: 0;
+    color: var(--spine-gold);
+  }
+
+  svg.thumb-svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  /* 纸面手写字体样式（SVG 内复用） */
+  .hw-cn {
+    font-family: "STXingkai", "KaiTi", serif;
+    fill: #20242A;
+  }
+
+  .hw-en {
+    font-family: "Ink Free", "Segoe Print", cursive;
+    fill: #20242A;
+  }
+
+  .hw-cn-red {
+    font-family: "STXingkai", "KaiTi", serif;
+    fill: #C83E37;
+  }
+
+  .hw-en-red {
+    font-family: "Ink Free", "Segoe Print", cursive;
+    fill: #C83E37;
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- ==================== 左栏 ==================== -->
+  <aside class="sidebar">
+    <!-- 顶部品牌：应用图标 A（灰边白纸，一笔连写，末尾蓝点）+ 圆点书架 -->
+    <div class="brand">
+      <svg width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+        <rect x="2" y="2" width="24" height="24" rx="5" fill="#FFFFFF" stroke="#C9CCD1" stroke-width="1.5"/>
+        <path d="M7.5 18.5C9.2 13.5 11.4 9.5 12.6 10.2C13.7 10.9 11.8 16.8 13.6 17.2C15.1 17.5 16.5 12.2 17.9 13.1C19 13.8 17.9 17.2 19.6 17.4" stroke="#1B1B1B" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="21.5" cy="17.4" r="2.1" fill="#1A73E8"/>
+      </svg>
+      <span class="brand-title">圆点书架</span>
+    </div>
+
+    <!-- 返回笔记（普通行，无白底无边框） -->
+    <div class="sidebar-return-wrap">
+      <div class="return-btn">
+        <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M11.5 5.5L7 10L11.5 14.5"/>
+          <path d="M7.5 10H15.5"/>
+        </svg>
+        <span>返回笔记</span>
+      </div>
+    </div>
+
+    <!-- 主导航 -->
+    <nav class="nav-list">
+      <div class="nav-item active">
+        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 4.5C4 3.95 4.45 3.5 5 3.5H15C15.55 3.5 16 3.95 16 4.5V15.5C16 16.05 15.55 16.5 15 16.5H5C4.45 16.5 4 16.05 4 15.5V4.5Z"/>
+          <path d="M7.5 3.5V16.5"/>
+          <path d="M10.5 7.5H13.5"/>
+          <path d="M10.5 10.5H13.5"/>
+        </svg>
+        <span>书架</span>
+      </div>
+      <div class="nav-item">
+        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="10" cy="10" r="6.5"/>
+          <path d="M10 6.5V10L12.5 11.5"/>
+        </svg>
+        <span>最近打开</span>
+      </div>
+      <div class="nav-item">
+        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M10 3.5L11.95 7.45L16.3 8.08L13.15 11.15L13.9 15.5L10 13.45L6.1 15.5L6.85 11.15L3.7 8.08L8.05 7.45L10 3.5Z"/>
+        </svg>
+        <span>收藏</span>
+      </div>
+      <div class="nav-item">
+        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M5.5 3.5H11.5L15 7V16.5H5.5V3.5Z"/>
+          <path d="M11.5 3.5V7H15"/>
+          <path d="M8 10.5H12.5"/>
+          <path d="M8 13.5H11"/>
+        </svg>
+        <span>PDF</span>
+      </div>
+    </nav>
+
+    <div class="sidebar-divider"></div>
+
+    <!-- 文件夹树（两层，电路展开着，内含 电路原理、模电；前为 14px 实心小文件夹） -->
+    <div class="tree-section">
+      <div class="tree-heading">文件夹</div>
+
+      <div class="tree-item">
+        <span class="tree-chevron">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 4.5L6 7.5L9 4.5"/>
+          </svg>
+        </span>
+        <svg class="tree-folder-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" style="color: var(--spine-circuit);" aria-hidden="true">
+          <path d="M1.5 4.2C1.5 3.37 2.17 2.7 3 2.7H6.1C6.5 2.7 6.88 2.88 7.13 3.18L8 4.2H13C13.83 4.2 14.5 4.87 14.5 5.7V11.8C14.5 12.63 13.83 13.3 13 13.3H3C2.17 13.3 1.5 12.63 1.5 11.8V4.2Z" fill="currentColor"/>
+        </svg>
+        <span class="tree-label">电路</span>
+      </div>
+
+      <div class="tree-item child">
+        <svg class="tree-folder-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" style="color: var(--spine-circuit);" aria-hidden="true">
+          <path d="M1.5 4.2C1.5 3.37 2.17 2.7 3 2.7H6.1C6.5 2.7 6.88 2.88 7.13 3.18L8 4.2H13C13.83 4.2 14.5 4.87 14.5 5.7V11.8C14.5 12.63 13.83 13.3 13 13.3H3C2.17 13.3 1.5 12.63 1.5 11.8V4.2Z" fill="currentColor"/>
+        </svg>
+        <span class="tree-label">电路原理</span>
+      </div>
+
+      <div class="tree-item child">
+        <svg class="tree-folder-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" style="color: var(--spine-circuit);" aria-hidden="true">
+          <path d="M1.5 4.2C1.5 3.37 2.17 2.7 3 2.7H6.1C6.5 2.7 6.88 2.88 7.13 3.18L8 4.2H13C13.83 4.2 14.5 4.87 14.5 5.7V11.8C14.5 12.63 13.83 13.3 13 13.3H3C2.17 13.3 1.5 12.63 1.5 11.8V4.2Z" fill="currentColor"/>
+        </svg>
+        <span class="tree-label">模电</span>
+      </div>
+
+      <div class="tree-item">
+        <span class="tree-chevron">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4.5 3L7.5 6L4.5 9"/>
+          </svg>
+        </span>
+        <svg class="tree-folder-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" style="color: var(--spine-math);" aria-hidden="true">
+          <path d="M1.5 4.2C1.5 3.37 2.17 2.7 3 2.7H6.1C6.5 2.7 6.88 2.88 7.13 3.18L8 4.2H13C13.83 4.2 14.5 4.87 14.5 5.7V11.8C14.5 12.63 13.83 13.3 13 13.3H3C2.17 13.3 1.5 12.63 1.5 11.8V4.2Z" fill="currentColor"/>
+        </svg>
+        <span class="tree-label">数学</span>
+      </div>
+
+      <div class="tree-item">
+        <span class="tree-chevron">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4.5 3L7.5 6L4.5 9"/>
+          </svg>
+        </span>
+        <svg class="tree-folder-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" style="color: var(--spine-english);" aria-hidden="true">
+          <path d="M1.5 4.2C1.5 3.37 2.17 2.7 3 2.7H6.1C6.5 2.7 6.88 2.88 7.13 3.18L8 4.2H13C13.83 4.2 14.5 4.87 14.5 5.7V11.8C14.5 12.63 13.83 13.3 13 13.3H3C2.17 13.3 1.5 12.63 1.5 11.8V4.2Z" fill="currentColor"/>
+        </svg>
+        <span class="tree-label">英语</span>
+      </div>
+
+      <div class="tree-item">
+        <span class="tree-chevron">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4.5 3L7.5 6L4.5 9"/>
+          </svg>
+        </span>
+        <svg class="tree-folder-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" style="color: var(--spine-calligraphy);" aria-hidden="true">
+          <path d="M1.5 4.2C1.5 3.37 2.17 2.7 3 2.7H6.1C6.5 2.7 6.88 2.88 7.13 3.18L8 4.2H13C13.83 4.2 14.5 4.87 14.5 5.7V11.8C14.5 12.63 13.83 13.3 13 13.3H3C2.17 13.3 1.5 12.63 1.5 11.8V4.2Z" fill="currentColor"/>
+        </svg>
+        <span class="tree-label">练字</span>
+      </div>
+    </div>
+
+    <!-- 底部回收站与路径 -->
+    <div class="sidebar-footer">
+      <div class="trash-row">
+        <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4.5 6H15.5"/>
+          <path d="M8 6V4.2C8 3.8 8.3 3.5 8.7 3.5H11.3C11.7 3.5 12 3.8 12 4.2V6"/>
+          <path d="M6 6L6.7 15.8C6.75 16.2 7.1 16.5 7.5 16.5H12.5C12.9 16.5 13.25 16.2 13.3 15.8L14 6"/>
+        </svg>
+        <span>回收站</span>
+      </div>
+      <div class="path-row">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M2.5 4.5C2.5 3.95 2.95 3.5 3.5 3.5H6.5L8 5H12.5C13.05 5 13.5 5.45 13.5 6V11.5C13.5 12.05 13.05 12.5 12.5 12.5H3.5C2.95 12.5 2.5 12.05 2.5 11.5V4.5Z"/>
+        </svg>
+        <span>D:\SpeedyNotes</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ==================== 右侧主区 ==================== -->
+  <main class="main">
+
+    <!-- 顶栏 56px -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="icon-btn disabled" aria-label="后退">
+          <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12.5 5L7.5 10L12.5 15"/>
+          </svg>
+        </div>
+        <div class="icon-btn disabled" aria-label="前进">
+          <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M7.5 5L12.5 10L7.5 15"/>
+          </svg>
+        </div>
+        <h1 class="page-title">书架</h1>
+      </div>
+
+      <div class="topbar-right">
+        <div class="search-box">
+          <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="9" cy="9" r="5.5"/>
+            <path d="M13.2 13.2L16.5 16.5"/>
+          </svg>
+          <span>搜索笔记和文件夹</span>
+        </div>
+
+        <button class="btn" type="button">
+          <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 5.5C3 4.95 3.45 4.5 4 4.5H8L9.5 6.5H16C16.55 6.5 17 6.95 17 7.5V14.5C17 15.05 16.55 15.5 16 15.5H4C3.45 15.5 3 15.05 3 14.5V5.5Z"/>
+            <path d="M10 9V13"/>
+            <path d="M8 11H12"/>
+          </svg>
+          <span>新建文件夹</span>
+        </button>
+
+        <button class="btn" type="button">
+          <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10 4V12.5"/>
+            <path d="M6.5 9.5L10 13L13.5 9.5"/>
+            <path d="M4 14.5V15.5C4 16.05 4.45 16.5 5 16.5H15C15.55 16.5 16 16.05 16 15.5V14.5"/>
+          </svg>
+          <span>导入</span>
+        </button>
+
+        <button class="btn btn-primary" type="button">
+          <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10 4.5V15.5"/>
+            <path d="M4.5 10H15.5"/>
+          </svg>
+          <span>新建笔记</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 二级栏 44px -->
+    <div class="subbar">
+      <div class="summary-text">4 个文件夹 · 9 本笔记</div>
+
+      <div class="subbar-right">
+        <button class="sort-btn" type="button">
+          <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M7 5V15"/>
+            <path d="M4.5 7.5L7 5L9.5 7.5"/>
+            <path d="M13 15V5"/>
+            <path d="M10.5 12.5L13 15L15.5 12.5"/>
+          </svg>
+          <span>按修改时间</span>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4.5 6.5L8 10L11.5 6.5"/>
+          </svg>
+        </button>
+
+        <button class="btn" type="button">
+          <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="4" width="12" height="12" rx="2.5"/>
+            <path d="M7.5 10.2L9.3 12L12.8 8.2"/>
+          </svg>
+          <span>多选</span>
+        </button>
+
+        <div class="segmented" aria-label="视图切换">
+          <div class="seg-item active" aria-label="网格视图">
+            <svg width="15" height="15" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="4.5" height="4.5" rx="1"/>
+              <rect x="10.5" y="3" width="4.5" height="4.5" rx="1"/>
+              <rect x="3" y="10.5" width="4.5" height="4.5" rx="1"/>
+              <rect x="10.5" y="10.5" width="4.5" height="4.5" rx="1"/>
+            </svg>
+          </div>
+          <div class="seg-item" aria-label="列表视图">
+            <svg width="15" height="15" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3.5 5H14.5"/>
+              <path d="M3.5 9H14.5"/>
+              <path d="M3.5 13H14.5"/>
+            </svg>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 主内容区 -->
+    <div class="content">
+
+      <!-- ============ 1. 继续写（3 张横卡，缩略图 96 宽） ============ -->
+      <section>
+        <div class="section-title">继续写</div>
+        <div class="continue-grid">
+
+          <!-- 继续写 1：模拟电子技术（开着） -->
+          <div class="continue-card is-open">
+            <div class="continue-thumb">
+              <div class="spine-bar" style="background: var(--spine-circuit);"></div>
+              <div class="page-canvas">
+                <!-- 第 12 页：方格纸 + 波特图 + 小信号等效电路 + 真实公式手写 -->
+                <svg class="thumb-svg" viewBox="0 0 388 540" fill="none">
+                  <defs>
+                    <pattern id="grid-c1" width="24" height="24" patternUnits="userSpaceOnUse">
+                      <path d="M24 0H0V24" stroke="#E8EBF0" stroke-width="1.1"/>
+                    </pattern>
+                  </defs>
+                  <rect width="388" height="540" fill="#FFFFFF"/>
+                  <rect width="388" height="540" fill="url(#grid-c1)"/>
+
+                  <!-- 页眉手写标题 -->
+                  <text x="26" y="46" class="hw-cn" font-size="24">五、放大电路频率响应</text>
+                  <path d="M26 56H282" stroke="#22252A" stroke-width="1.8" stroke-linecap="round"/>
+
+                  <!-- 传递函数公式 -->
+                  <text x="26" y="88" class="hw-en" font-size="18">Au(jf) = Aum / (1 + j f / fH)</text>
+                  <text x="26" y="114" class="hw-en" font-size="17">fH = 1 / (2π R' C'π)</text>
+
+                  <!-- 波特图坐标系 -->
+                  <path d="M46 254V142M46 254H350" stroke="#22252A" stroke-width="2.2" stroke-linecap="round"/>
+                  <path d="M40 150L46 140L52 150M342 248L352 254L342 260" stroke="#22252A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  <text x="54" y="152" class="hw-en" font-size="14">20lg|Au|</text>
+                  <text x="326" y="276" class="hw-en" font-size="15">lg f</text>
+
+                  <!-- 频响折线与滚降 -->
+                  <path d="M52 174H214L324 242" stroke="#22252A" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+                  <!-- 红笔标出 -3dB 拐点 -->
+                  <path d="M214 174V254" stroke="#C83E37" stroke-width="1.8" stroke-dasharray="5 4"/>
+                  <circle cx="214" cy="182" r="7" stroke="#C83E37" stroke-width="2.2"/>
+                  <text x="226" y="172" class="hw-en-red" font-size="16">-3 dB</text>
+                  <text x="202" y="276" class="hw-en-red" font-size="16">fH</text>
+                  <text x="266" y="206" class="hw-en" font-size="14">-20dB/dec</text>
+
+                  <!-- 小信号高频等效电路草图 -->
+                  <text x="26" y="308" class="hw-cn" font-size="19">微变等效电路：</text>
+                  <path d="M36 364H82L90 352L102 376L114 352L126 376L134 364H180" stroke="#22252A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M180 364V416M36 416H332" stroke="#22252A" stroke-width="2.2" stroke-linecap="round"/>
+                  <text x="92" y="344" class="hw-en" font-size="16">rbe</text>
+                  <!-- 受控电流源菱形 -->
+                  <path d="M242 344L266 368L242 392L218 368Z" stroke="#22252A" stroke-width="2.2" stroke-linejoin="round"/>
+                  <path d="M242 354V382M234 374L242 382L250 374" stroke="#22252A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M242 344V328H326V416" stroke="#22252A" stroke-width="2.2" stroke-linecap="round"/>
+                  <path d="M242 392V416" stroke="#22252A" stroke-width="2.2"/>
+                  <text x="270" y="370" class="hw-en" font-size="16">β Ib</text>
+                  <text x="334" y="376" class="hw-en" font-size="16">Rc</text>
+
+                  <!-- 底部公式手写 -->
+                  <text x="26" y="460" class="hw-en" font-size="19">Au = −β Rc / rbe</text>
+                  <text x="26" y="494" class="hw-cn-red" font-size="18">注：增益与上限带宽成反比</text>
+                </svg>
+              </div>
+            </div>
+            <div class="continue-info">
+              <div class="continue-head">
+                <span class="continue-name">模拟电子技术</span>
+                <span class="open-indicator">开着</span>
+              </div>
+              <div class="continue-meta">
+                <span>电路 / 模电</span>
+                <span>第 12 页，共 36 页</span>
+              </div>
+              <div class="continue-time">昨天 22:10</div>
+            </div>
+          </div>
+
+          <!-- 继续写 2：高等数学微积分 -->
+          <div class="continue-card">
+            <div class="continue-thumb">
+              <div class="spine-bar" style="background: var(--spine-math);"></div>
+              <div class="page-canvas">
+                <!-- 第 24 页：横线纸 + 极坐标二重积分扇形草图 + 真实演算 -->
+                <svg class="thumb-svg" viewBox="0 0 388 540" fill="none">
+                  <rect width="388" height="540" fill="#FFFFFF"/>
+                  <g stroke="#E5E8EE" stroke-width="1.2">
+                    <path d="M0 56H388M0 86H388M0 116H388M0 146H388M0 176H388M0 206H388M0 236H388M0 266H388M0 296H388M0 326H388M0 356H388M0 386H388M0 416H388M0 446H388M0 476H388M0 506H388"/>
+                  </g>
+                  <!-- 标题与核心公式 -->
+                  <text x="26" y="48" class="hw-cn" font-size="24">二重积分 · 极坐标变换</text>
+                  <text x="26" y="80" class="hw-en" font-size="16">∬ f(x,y)dxdy = ∬ f(r,θ) · r dr dθ</text>
+
+                  <!-- 扇形积分区域草图 -->
+                  <path d="M78 278V122M52 254H324" stroke="#22252A" stroke-width="2.2" stroke-linecap="round"/>
+                  <path d="M72 130L78 120L84 130M316 248L326 254L316 260" stroke="#22252A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M78 254L236 146A190 190 0 0 1 268 254Z" fill="#4E7D5B" fill-opacity="0.11" stroke="#22252A" stroke-width="2.2"/>
+                  <path d="M148 206A84 84 0 0 1 162 254" stroke="#C83E37" stroke-width="2.2"/>
+                  <text x="172" y="236" class="hw-en-red" font-size="18">θ</text>
+                  <text x="228" y="210" class="hw-en" font-size="18">D</text>
+                  <text x="242" y="146" class="hw-en" font-size="16">r = R</text>
+
+                  <!-- 红笔换元重点框 -->
+                  <rect x="24" y="302" width="340" height="62" rx="6" stroke="#C83E37" stroke-width="2" stroke-dasharray="6 4"/>
+                  <text x="38" y="328" class="hw-en" font-size="17">x = r cosθ,   y = r sinθ</text>
+                  <text x="38" y="354" class="hw-en-red" font-size="17">dx dy = r dr dθ</text>
+                  <text x="218" y="354" class="hw-cn-red" font-size="18">（别漏 r !）</text>
+
+                  <!-- 例题演算 -->
+                  <text x="26" y="408" class="hw-cn" font-size="19">例：计算 ∬ (x²+y²) dxdy，r ≤ 2</text>
+                  <text x="26" y="440" class="hw-en" font-size="18">= ∫0..2π dθ ∫0..2 r³ dr</text>
+                  <text x="26" y="472" class="hw-en" font-size="18">= 2π · [r⁴ / 4]0..2 = 8π</text>
+                  <path d="M220 480H278M220 486H278" stroke="#C83E37" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+              </div>
+            </div>
+            <div class="continue-info">
+              <div class="continue-head">
+                <span class="continue-name">高等数学微积分</span>
+              </div>
+              <div class="continue-meta">
+                <span>数学</span>
+                <span>第 24 页，共 48 页</span>
+              </div>
+              <div class="continue-time">昨天 19:40</div>
+            </div>
+          </div>
+
+          <!-- 继续写 3：剑雅阅读真题 -->
+          <div class="continue-card">
+            <div class="continue-thumb">
+              <div class="spine-bar" style="background: var(--spine-english);"></div>
+              <div class="page-canvas">
+                <!-- 第 7 页：横线纸 + 真实英文精读与红笔结构批注 -->
+                <svg class="thumb-svg" viewBox="0 0 388 540" fill="none">
+                  <rect width="388" height="540" fill="#FFFFFF"/>
+                  <line x1="48" y1="0" x2="48" y2="540" stroke="#EBD5D2" stroke-width="1.6"/>
+                  <g stroke="#E5E8EE" stroke-width="1.2">
+                    <path d="M0 56H388M0 86H388M0 116H388M0 146H388M0 176H388M0 206H388M0 236H388M0 266H388M0 296H388M0 326H388M0 356H388M0 386H388M0 416H388M0 446H388M0 476H388M0 506H388"/>
+                  </g>
+                  <!-- 顶部标题 -->
+                  <text x="60" y="48" class="hw-en" font-size="21">Cam 18 · Test 2 Passage 3</text>
+
+                  <!-- 英文正文笔记 -->
+                  <text x="60" y="80" class="hw-en" font-size="18">The passage argues that urban</text>
+                  <text x="60" y="110" class="hw-en" font-size="18">trees mitigate extreme heat.</text>
+                  <!-- 红笔圈出同义替换与箭头 -->
+                  <ellipse cx="144" cy="105" rx="44" ry="13" stroke="#C83E37" stroke-width="2"/>
+                  <path d="M188 108C228 118 242 134 238 154" stroke="#C83E37" stroke-width="1.8" stroke-linecap="round"/>
+                  <path d="M232 148L238 156L244 148" stroke="#C83E37" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                  <text x="176" y="170" class="hw-en-red" font-size="17">= alleviate / ease</text>
+
+                  <!-- 段落主旨与红笔大括号 -->
+                  <text x="60" y="228" class="hw-en" font-size="18">1. Short-term cost vs</text>
+                  <text x="60" y="258" class="hw-en" font-size="18">long-term climate value.</text>
+                  <text x="60" y="288" class="hw-en" font-size="18">2. Tone: cautious optimism</text>
+                  <path d="M302 214C312 214 312 242 322 250C312 258 312 288 302 288" stroke="#C83E37" stroke-width="2" stroke-linecap="round"/>
+                  <text x="328" y="256" class="hw-cn-red" font-size="18">主旨</text>
+
+                  <!-- 同义替换积累 -->
+                  <text x="60" y="348" class="hw-cn" font-size="20">高频替换词：</text>
+                  <text x="60" y="380" class="hw-en" font-size="17">deteriorate  →  worsen</text>
+                  <text x="60" y="410" class="hw-en" font-size="17">compelling   →  convincing</text>
+                  <path d="M60 416H164" stroke="#C83E37" stroke-width="1.8" stroke-linecap="round"/>
+                  <text x="60" y="440" class="hw-en" font-size="17">scarce       →  limited</text>
+                  <text x="60" y="472" class="hw-cn-red" font-size="18">错题：T/F/NG 漏看 only</text>
+                </svg>
+              </div>
+            </div>
+            <div class="continue-info">
+              <div class="continue-head">
+                <span class="continue-name">剑雅阅读真题</span>
+              </div>
+              <div class="continue-meta">
+                <span>英语</span>
+                <span>第 7 页，共 18 页</span>
+              </div>
+              <div class="continue-time">前天 21:15</div>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- ============ 2. 文件夹（4 张白底平卡 + 28px 实心彩色文件夹图标） ============ -->
+      <section>
+        <div class="section-title">文件夹</div>
+        <div class="folder-grid">
+
+          <div class="folder-card">
+            <svg class="folder-icon-solid" width="28" height="28" viewBox="0 0 28 28" fill="none" style="color: var(--spine-circuit);" aria-hidden="true">
+              <path d="M3 7.5C3 6.12 4.12 5 5.5 5H10.6C11.2 5 11.78 5.26 12.18 5.72L13.6 7.35C13.85 7.64 14.22 7.8 14.6 7.8H22.5C23.88 7.8 25 8.92 25 10.3V20.5C25 21.88 23.88 23 22.5 23H5.5C4.12 23 3 21.88 3 20.5V7.5Z" fill="currentColor"/>
+            </svg>
+            <div class="folder-text">
+              <span class="folder-name">电路</span>
+              <span class="folder-count">6 本</span>
+            </div>
+          </div>
+
+          <div class="folder-card">
+            <svg class="folder-icon-solid" width="28" height="28" viewBox="0 0 28 28" fill="none" style="color: var(--spine-math);" aria-hidden="true">
+              <path d="M3 7.5C3 6.12 4.12 5 5.5 5H10.6C11.2 5 11.78 5.26 12.18 5.72L13.6 7.35C13.85 7.64 14.22 7.8 14.6 7.8H22.5C23.88 7.8 25 8.92 25 10.3V20.5C25 21.88 23.88 23 22.5 23H5.5C4.12 23 3 21.88 3 20.5V7.5Z" fill="currentColor"/>
+            </svg>
+            <div class="folder-text">
+              <span class="folder-name">数学</span>
+              <span class="folder-count">4 本</span>
+            </div>
+          </div>
+
+          <div class="folder-card">
+            <svg class="folder-icon-solid" width="28" height="28" viewBox="0 0 28 28" fill="none" style="color: var(--spine-english);" aria-hidden="true">
+              <path d="M3 7.5C3 6.12 4.12 5 5.5 5H10.6C11.2 5 11.78 5.26 12.18 5.72L13.6 7.35C13.85 7.64 14.22 7.8 14.6 7.8H22.5C23.88 7.8 25 8.92 25 10.3V20.5C25 21.88 23.88 23 22.5 23H5.5C4.12 23 3 21.88 3 20.5V7.5Z" fill="currentColor"/>
+            </svg>
+            <div class="folder-text">
+              <span class="folder-name">英语</span>
+              <span class="folder-count">2 本</span>
+            </div>
+          </div>
+
+          <div class="folder-card">
+            <svg class="folder-icon-solid" width="28" height="28" viewBox="0 0 28 28" fill="none" style="color: var(--spine-calligraphy);" aria-hidden="true">
+              <path d="M3 7.5C3 6.12 4.12 5 5.5 5H10.6C11.2 5 11.78 5.26 12.18 5.72L13.6 7.35C13.85 7.64 14.22 7.8 14.6 7.8H22.5C23.88 7.8 25 8.92 25 10.3V20.5C25 21.88 23.88 23 22.5 23H5.5C4.12 23 3 21.88 3 20.5V7.5Z" fill="currentColor"/>
+            </svg>
+            <div class="folder-text">
+              <span class="folder-name">练字</span>
+              <span class="folder-count">3 本</span>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- ============ 3. 笔记网格（只列未放进文件夹的 9 本，书脊各不同色） ============ -->
+      <section>
+        <div class="section-title">笔记</div>
+        <div class="notes-grid">
+
+          <!-- 笔记 1：模电错题本（开着，书脊 #3F6B8C） -->
+          <div class="note-card is-open">
+            <div class="cover-slot">
+              <div class="note-cover">
+                <div class="spine-bar" style="background: var(--spine-circuit);"></div>
+                <div class="page-canvas">
+                  <!-- 方格纸 + 共射极放大电路 + 直流负载线 + 真实公式推导 -->
+                  <svg class="thumb-svg" viewBox="0 0 388 540" fill="none">
+                    <defs>
+                      <pattern id="grid-n1" width="24" height="24" patternUnits="userSpaceOnUse">
+                        <path d="M24 0H0V24" stroke="#E8EBF0" stroke-width="1.1"/>
+                      </pattern>
+                    </defs>
+                    <rect width="388" height="540" fill="#FFFFFF"/>
+                    <rect width="388" height="540" fill="url(#grid-n1)"/>
+
+                    <!-- 手写标题 -->
+                    <text x="26" y="42" class="hw-cn" font-size="22">共射极放大电路 · 错题</text>
+                    <path d="M26 52H248" stroke="#22252A" stroke-width="1.8" stroke-linecap="round"/>
+
+                    <!-- 电源线 +VCC -->
+                    <path d="M90 88H304" stroke="#22252A" stroke-width="2.2" stroke-linecap="round"/>
+                    <circle cx="196" cy="88" r="3.6" fill="#22252A"/>
+                    <text x="208" y="80" class="hw-en" font-size="15">+VCC</text>
+
+                    <!-- 分压电阻 Rb1, Rb2 -->
+                    <path d="M122 88V114L113 120L131 129L113 138L131 147L122 153V188" stroke="#22252A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                    <text x="72" y="138" class="hw-en" font-size="15">Rb1</text>
+                    <path d="M122 188V208L113 214L131 223L113 232L131 241L122 247V278" stroke="#22252A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                    <text x="72" y="236" class="hw-en" font-size="15">Rb2</text>
+
+                    <!-- 输入耦合电容 C1 -->
+                    <path d="M44 188H78M78 174V202M88 174V202M88 188H210" stroke="#22252A" stroke-width="2.2" stroke-linecap="round"/>
+                    <text x="68" y="168" class="hw-en" font-size="14">C1</text>
+                    <text x="32" y="180" class="hw-en" font-size="14">ui</text>
+
+                    <!-- 集电极电阻 Rc -->
+                    <path d="M244 88V110L235 116L253 125L235 134L253 143L244 149V174" stroke="#22252A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                    <text x="260" y="134" class="hw-en" font-size="15">Rc</text>
+
+                    <!-- 三极管 NPN -->
+                    <circle cx="228" cy="196" r="28" stroke="#22252A" stroke-width="2.2"/>
+                    <path d="M214 180V212" stroke="#22252A" stroke-width="3" stroke-linecap="round"/>
+                    <path d="M214 189L244 174" stroke="#22252A" stroke-width="2.2" stroke-linecap="round"/>
+                    <path d="M214 203L244 218" stroke="#22252A" stroke-width="2.2" stroke-linecap="round"/>
+                    <path d="M233 207L244 218L229 218" stroke="#22252A" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+
+                    <!-- 发射极电阻 Re 与接地 -->
+                    <path d="M244 218V234L235 240L253 249L235 258L244 264V278" stroke="#22252A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                    <text x="260" y="256" class="hw-en" font-size="15">Re</text>
+                    <path d="M74 278H304" stroke="#22252A" stroke-width="2.2" stroke-linecap="round"/>
+                    <path d="M182 278V294M166 294H198M172 301H192M177 308H187" stroke="#22252A" stroke-width="2" stroke-linecap="round"/>
+
+                    <!-- 输出耦合电容 C2 -->
+                    <path d="M244 164H288M288 150V178M298 150V178M298 164H342" stroke="#22252A" stroke-width="2.2" stroke-linecap="round"/>
+                    <text x="284" y="144" class="hw-en" font-size="14">C2</text>
+                    <text x="342" y="160" class="hw-en" font-size="15">uo</text>
+
+                    <!-- 红笔圈出三极管并批注 -->
+                    <ellipse cx="228" cy="196" rx="40" ry="36" stroke="#C83E37" stroke-width="2.2" stroke-dasharray="6 4"/>
+                    <path d="M266 212C290 222 300 234 306 248" stroke="#C83E37" stroke-width="1.8" stroke-linecap="round"/>
+                    <text x="292" y="268" class="hw-cn-red" font-size="16">静态 Q 点</text>
+
+                    <!-- 左下：直流负载线图 -->
+                    <path d="M36 448V346M36 448H154" stroke="#22252A" stroke-width="2" stroke-linecap="round"/>
+                    <text x="20" y="344" class="hw-en" font-size="14">iC</text>
+                    <text x="140" y="466" class="hw-en" font-size="14">uCE</text>
+                    <path d="M40 430C64 416 100 410 144 408" stroke="#22252A" stroke-width="1.6"/>
+                    <path d="M40 404C66 388 102 382 144 380" stroke="#22252A" stroke-width="1.6"/>
+                    <path d="M40 378C66 364 102 358 144 356" stroke="#22252A" stroke-width="1.6"/>
+                    <path d="M42 356L142 446" stroke="#C83E37" stroke-width="2.2" stroke-linecap="round"/>
+                    <circle cx="90" cy="398" r="5" fill="#C83E37"/>
+                    <text x="98" y="394" class="hw-en-red" font-size="16">Q</text>
+
+                    <!-- 右下与底部：真实公式推导 -->
+                    <text x="170" y="358" class="hw-cn" font-size="18">1. 动态参数计算：</text>
+                    <text x="170" y="388" class="hw-en" font-size="15">rbe = 200+(1+β)·26/IEQ</text>
+                    <text x="170" y="418" class="hw-en" font-size="18">Au = −β Rc / rbe</text>
+                    <path d="M170 426H326" stroke="#C83E37" stroke-width="2" stroke-linecap="round"/>
+                    <text x="170" y="454" class="hw-en" font-size="15">Ri = Rb1 // Rb2 // rbe</text>
+                    <text x="26" y="498" class="hw-cn-red" font-size="18">错因：有负载 RL 时忘并联 Rc // RL !</text>
+                  </svg>
+                </div>
+              </div>
+            </div>
+            <div class="note-footer">
+              <div class="note-title-row">
+                <span class="note-name">模电错题本</span>
+                <span class="open-indicator">开着</span>
+              </div>
+              <div class="note-meta">36 页 · 昨天</div>
+            </div>
+          </div>
+
+          <!-- 笔记 2：微积分公式（收藏，书脊 #4E7D5B） -->
+          <div class="note-card">
+            <div class="cover-slot">
+              <div class="note-cover">
+                <div class="spine-bar" style="background: var(--spine-math);"></div>
+                <div class="page-canvas">
+                  <!-- 横线纸 + 分部积分与泰勒公式 + 切线逼近曲线图 -->
+                  <svg class="thumb-svg" viewBox="0 0 388 540" fill="none">
+                    <rect width="388" height="540" fill="#FFFFFF"/>
+                    <g stroke="#E5E8EE" stroke-width="1.2">
+                      <path d="M0 56H388M0 84H388M0 112H388M0 140H388M0 168H388M0 196H388M0 224H388M0 252H388M0 280H388M0 308H388M0 336H388M0 364H388M0 392H388M0 420H388M0 448H388M0 476H388M0 504H388"/>
+                    </g>
+
+                    <!-- 顶部手写标题 -->
+                    <text x="26" y="46" class="hw-cn" font-size="22">常用微积分公式速查</text>
+
+                    <!-- 红笔重点框：分部积分公式 -->
+                    <rect x="24" y="64" width="340" height="44" rx="6" stroke="#C83E37" stroke-width="2"/>
+                    <text x="38" y="94" class="hw-en" font-size="21">∫u dv = uv − ∫v du</text>
+                    <text x="256" y="94" class="hw-cn-red" font-size="17">反对幂指三</text>
+
+                    <!-- 泰勒级数展开行 -->
+                    <text x="26" y="136" class="hw-cn" font-size="18">常见麦克劳林展开：</text>
+                    <text x="26" y="164" class="hw-en" font-size="16">e^x = 1 + x + x²/2! + x³/3! + o(x³)</text>
+                    <text x="26" y="192" class="hw-en" font-size="16">sin x = x − x³/3! + x⁵/5! + o(x⁵)</text>
+
+                    <!-- 函数曲线与切线逼近示意图 -->
+                    <path d="M52 346V214M38 332H344" stroke="#22252A" stroke-width="2.2" stroke-linecap="round"/>
+                    <path d="M46 222L52 212L58 222M336 326L346 332L336 338" stroke="#22252A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                    <text x="60" y="226" class="hw-en" font-size="15">y = f(x)</text>
+                    <text x="334" y="352" class="hw-en" font-size="15">x</text>
+                    <!-- 曲线 f(x) -->
+                    <path d="M60 324C120 316 192 292 316 220" stroke="#22252A" stroke-width="2.8" stroke-linecap="round"/>
+                    <!-- 红色切线与切点 -->
+                    <path d="M124 324L292 236" stroke="#C83E37" stroke-width="2.2" stroke-dasharray="7 4" stroke-linecap="round"/>
+                    <circle cx="208" cy="280" r="5" fill="#C83E37"/>
+                    <path d="M208 280V332" stroke="#C83E37" stroke-width="1.6" stroke-dasharray="4 3"/>
+                    <text x="198" y="352" class="hw-en-red" font-size="15">x0</text>
+                    <text x="242" y="248" class="hw-en-red" font-size="15">T1(x)</text>
+
+                    <!-- 下方常用基本积分表 -->
+                    <text x="26" y="388" class="hw-en" font-size="15.5">∫ 1/(a²+x²) dx = (1/a)arctan(x/a) + C</text>
+                    <text x="26" y="416" class="hw-en" font-size="17">∫ sec²x dx = tan x + C</text>
+                    <text x="26" y="444" class="hw-en" font-size="18">∫a..b f(x)dx = F(b) − F(a)</text>
+                    <path d="M26 452H268M26 458H268" stroke="#C83E37" stroke-width="2" stroke-linecap="round"/>
+                    <text x="26" y="492" class="hw-cn-red" font-size="18">注：变限积分求导别忘链式法则</text>
+                  </svg>
+                </div>
+              </div>
+            </div>
+            <div class="note-footer">
+              <div class="note-title-row">
+                <span class="note-name">微积分公式</span>
+                <svg class="star-icon" width="14" height="14" viewBox="0 0 20 20" fill="currentColor" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-label="已收藏">
+                  <path d="M10 3.5L11.95 7.45L16.3 8.08L13.15 11.15L13.9 15.5L10 13.45L6.1 15.5L6.85 11.15L3.7 8.08L8.05 7.45L10 3.5Z"/>
+                </svg>
+              </div>
+              <div class="note-meta">48 页 · 昨天</div>
+            </div>
+          </div>
+
+          <!-- 笔记 3：信号与系统讲义（PDF 印刷讲义 + 少量红笔手写批注，书脊 #2F7F86） -->
+          <div class="note-card">
+            <div class="cover-slot">
+              <div class="note-cover">
+                <div class="spine-bar" style="background: var(--spine-teal);"></div>
+                <div class="page-canvas">
+                  <svg class="thumb-svg" viewBox="0 0 388 540" fill="none">
+                    <rect width="388" height="540" fill="#FFFFFF"/>
+                    <!-- 顶部印刷页眉与分隔线 -->
+                    <text x="26" y="40" fill="#5A6068" font-size="12" font-family="Microsoft YaHei UI, Segoe UI, sans-serif">信号与系统 · 课程讲义</text>
+                    <line x1="26" y1="52" x2="362" y2="52" stroke="#D9DCE1" stroke-width="1.5"/>
+
+                    <!-- 章节主标题 -->
+                    <text x="26" y="88" fill="#1B1B1B" font-size="16" font-weight="700" font-family="Microsoft YaHei UI, Segoe UI, sans-serif">第 4 章  连续时间傅里叶变换</text>
+                    <text x="26" y="118" fill="#1B1B1B" font-size="13" font-weight="600" font-family="Microsoft YaHei UI, Segoe UI, sans-serif">4.1 非周期信号的频谱表示</text>
+
+                    <!-- 印刷正文段落 -->
+                    <text x="26" y="144" fill="#32373D" font-size="12" font-family="Microsoft YaHei UI, Segoe UI, sans-serif">当非周期信号 x(t) 在整个时间轴上满足绝</text>
+                    <text x="26" y="164" fill="#32373D" font-size="12" font-family="Microsoft YaHei UI, Segoe UI, sans-serif">对可积条件时，其频谱密度函数定义为：</text>
+
+                    <!-- 印刷公式框 -->
+                    <rect x="26" y="182" width="336" height="52" rx="4" fill="#F8F9FB" stroke="#D9DCE1" stroke-width="1.5"/>
+                    <text x="72" y="213" fill="#1B1B1B" font-size="14" font-family="Segoe UI, sans-serif">X(jω) = ∫ x(t) · e^(-jωt) dt</text>
+
+                    <!-- 红笔手写圈出公式并拉箭头批注 -->
+                    <ellipse cx="196" cy="208" rx="134" ry="20" stroke="#C83E37" stroke-width="2.2"/>
+                    <path d="M326 218C346 230 344 244 328 250" stroke="#C83E37" stroke-width="2" stroke-linecap="round"/>
+                    <text x="266" y="252" class="hw-cn-red" font-size="17">必考定义</text>
+
+                    <!-- 印刷频谱示意图 -->
+                    <rect x="26" y="262" width="336" height="132" rx="4" fill="#FFFFFF" stroke="#D9DCE1" stroke-width="1.5"/>
+                    <line x1="56" y1="364" x2="334" y2="364" stroke="#1B1B1B" stroke-width="1.8"/>
+                    <line x1="194" y1="278" x2="194" y2="378" stroke="#1B1B1B" stroke-width="1.8"/>
+                    <path d="M74 364C92 364 98 372 112 364C126 356 132 376 146 364C162 348 174 290 194 290C214 290 226 348 242 364C256 376 262 356 276 364C290 372 296 364 314 364" stroke="#2F7F86" stroke-width="2.4" stroke-linecap="round"/>
+                    <line x1="146" y1="356" x2="146" y2="372" stroke="#1B1B1B" stroke-width="1.5"/>
+                    <line x1="242" y1="356" x2="242" y2="372" stroke="#1B1B1B" stroke-width="1.5"/>
+                    <text x="202" y="290" fill="#5A6068" font-size="12" font-family="Segoe UI, sans-serif">|X(jω)|</text>
+                    <text x="326" y="380" fill="#5A6068" font-size="12" font-family="Segoe UI, sans-serif">ω</text>
+
+                    <!-- 下方印刷性质列表 -->
+                    <text x="26" y="424" fill="#1B1B1B" font-size="13" font-weight="600" font-family="Microsoft YaHei UI, Segoe UI, sans-serif">4.2 常用基本性质</text>
+                    <text x="26" y="450" fill="#32373D" font-size="12" font-family="Microsoft YaHei UI, Segoe UI, sans-serif">1. 线性与时移性质：时域延迟仅改变相位</text>
+                    <text x="26" y="472" fill="#32373D" font-size="12" font-family="Microsoft YaHei UI, Segoe UI, sans-serif">2. 尺度变换：时域展宽对应频域压缩</text>
+                    <text x="26" y="494" fill="#32373D" font-size="12" font-family="Microsoft YaHei UI, Segoe UI, sans-serif">3. 时域卷积定理：卷积转为频域乘积</text>
+                    <path d="M44 502H292" stroke="#C83E37" stroke-width="2.2" stroke-linecap="round"/>
+                    <text x="266" y="524" class="hw-cn-red" font-size="16">重点背诵</text>
+                  </svg>
+                  <span class="pdf-mark">PDF</span>
+                </div>
+              </div>
+            </div>
+            <div class="note-footer">
+              <div class="note-title-row">
+                <span class="note-name">信号与系统讲义</span>
+              </div>
+              <div class="note-meta">124 页 · 3天前</div>
+            </div>
+          </div>
+
+          <!-- 笔记 4：电路习题（横向本，书脊 #A34848） -->
+          <div class="note-card">
+            <div class="cover-slot">
+              <div class="note-cover landscape">
+                <div class="spine-bar" style="background: var(--spine-red);"></div>
+                <div class="page-canvas">
+                  <!-- 横向方格纸：左半 RLC 串联暂态电路与公式 + 右半阻尼衰减振荡波形 -->
+                  <svg class="thumb-svg" viewBox="0 0 540 388" fill="none">
+                    <defs>
+                      <pattern id="grid-n4" width="24" height="24" patternUnits="userSpaceOnUse">
+                        <path d="M24 0H0V24" stroke="#E8EBF0" stroke-width="1.1"/>
+                      </pattern>
+                    </defs>
+                    <rect width="540" height="388" fill="#FFFFFF"/>
+                    <rect width="540" height="388" fill="url(#grid-n4)"/>
+
+                    <!-- 左上角手写标题 -->
+                    <text x="24" y="42" class="hw-cn" font-size="22">二阶 RLC 串联零输入响应</text>
+
+                    <!-- 左半：RLC 串联电路 -->
+                    <path d="M38 118H70L78 106L88 130L98 106L108 130L116 118H136" stroke="#22252A" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+                    <text x="86" y="98" class="hw-en" font-size="17">R</text>
+                    <!-- 电感线圈 L -->
+                    <path d="M136 118C136 102 152 102 152 118C152 102 168 102 168 118C168 102 184 102 184 118H208" stroke="#22252A" stroke-width="2.4" stroke-linecap="round"/>
+                    <text x="154" y="98" class="hw-en" font-size="17">L</text>
+                    <!-- 电容 C -->
+                    <path d="M208 118V162M190 162H226M190 176H226M208 176V222H38V118" stroke="#22252A" stroke-width="2.4" stroke-linecap="round"/>
+                    <text x="232" y="176" class="hw-en" font-size="17">C</text>
+                    <!-- 电源圆圈 -->
+                    <circle cx="38" cy="170" r="18" fill="#FFFFFF" stroke="#22252A" stroke-width="2.4"/>
+                    <path d="M38 160V168M34 164H42M34 178H42" stroke="#22252A" stroke-width="2" stroke-linecap="round"/>
+                    <text x="110" y="212" class="hw-en" font-size="16">i(t) →</text>
+
+                    <!-- 左下角特征方程推导 -->
+                    <text x="24" y="266" class="hw-en" font-size="17">LC u'' + RC u' + u = 0</text>
+                    <text x="24" y="298" class="hw-en" font-size="17">p1,2 = −α ± jωd</text>
+                    <text x="24" y="330" class="hw-en" font-size="16">α = R/(2L),  ω0 = 1/√LC</text>
+                    <text x="24" y="362" class="hw-cn-red" font-size="18">欠阻尼条件：R &lt; 2√(L/C)</text>
+
+                    <!-- 右半：阻尼衰减振荡波形 -->
+                    <path d="M276 312V68M270 190H514" stroke="#22252A" stroke-width="2.4" stroke-linecap="round"/>
+                    <path d="M269 78L276 66L283 78M504 183L516 190L504 197" stroke="#22252A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                    <text x="286" y="82" class="hw-en" font-size="17">uC(t)</text>
+                    <text x="504" y="216" class="hw-en" font-size="17">t</text>
+                    <!-- 红色上下指数包络虚线 -->
+                    <path d="M276 86C330 116 408 162 504 180" stroke="#C83E37" stroke-width="2.1" stroke-dasharray="7 5"/>
+                    <path d="M276 294C330 264 408 218 504 200" stroke="#C83E37" stroke-width="2.1" stroke-dasharray="7 5"/>
+                    <text x="382" y="122" class="hw-en-red" font-size="16">±A e^(−αt)</text>
+                    <!-- 黑笔衰减正弦波 -->
+                    <path d="M276 190C290 86 308 86 324 190C340 274 358 274 374 190C390 132 408 132 424 190C440 222 458 222 474 190C482 178 492 178 502 190" stroke="#22252A" stroke-width="2.8" stroke-linecap="round"/>
+                    <circle cx="300" cy="110" r="5" fill="#C83E37"/>
+                    <text x="288" y="346" class="hw-en" font-size="17">Td = 2π / ωd</text>
+                  </svg>
+                </div>
+              </div>
+            </div>
+            <div class="note-footer">
+              <div class="note-title-row">
+                <span class="note-name">电路习题</span>
+              </div>
+              <div class="note-meta">22 页 · 4天前</div>
+            </div>
+          </div>
+
+          <!-- 笔记 5：雅思精读（书脊 #B5653A） -->
+          <div class="note-card">
+            <div class="cover-slot">
+              <div class="note-cover">
+                <div class="spine-bar" style="background: var(--spine-english);"></div>
+                <div class="page-canvas">
+                  <!-- 横线纸 + 真实英文长难句精读与红笔同义替换 -->
+                  <svg class="thumb-svg" viewBox="0 0 388 540" fill="none">
+                    <rect width="388" height="540" fill="#FFFFFF"/>
+                    <line x1="48" y1="0" x2="48" y2="540" stroke="#EED6D3" stroke-width="1.6"/>
+                    <g stroke="#E5E8EE" stroke-width="1.2">
+                      <path d="M0 56H388M0 84H388M0 112H388M0 140H388M0 168H388M0 196H388M0 224H388M0 252H388M0 280H388M0 308H388M0 336H388M0 364H388M0 392H388M0 420H388M0 448H388M0 476H388M0 504H388"/>
+                    </g>
+
+                    <!-- 标题 -->
+                    <text x="60" y="46" class="hw-en" font-size="21">IELTS Reading · Notes</text>
+
+                    <!-- 英文原句与红笔圈词 -->
+                    <text x="60" y="78" class="hw-en" font-size="18">The passage argues that early</text>
+                    <text x="60" y="106" class="hw-en" font-size="18">trade accelerated</text>
+                    <text x="60" y="134" class="hw-en" font-size="18">cultural exchange in Europe.</text>
+                    <ellipse cx="164" cy="101" rx="54" ry="12" stroke="#C83E37" stroke-width="2"/>
+                    <path d="M222 102H250M243 97L251 102L243 107" stroke="#C83E37" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                    <text x="258" y="106" class="hw-en-red" font-size="16">sped up</text>
+
+                    <!-- 长难句结构下划线 -->
+                    <text x="60" y="164" class="hw-en" font-size="17">Although initial data seemed</text>
+                    <text x="60" y="192" class="hw-en" font-size="17">ambiguous, later studies...</text>
+                    <path d="M60 198H166" stroke="#C83E37" stroke-width="2" stroke-linecap="round"/>
+
+                    <!-- 逻辑转折框图 -->
+                    <rect x="60" y="214" width="122" height="40" rx="5" stroke="#22252A" stroke-width="2"/>
+                    <text x="72" y="240" class="hw-en" font-size="16">Old theory</text>
+                    <path d="M188 234H224M217 228L225 234L217 240" stroke="#C83E37" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                    <text x="194" y="224" class="hw-en-red" font-size="14">but</text>
+                    <rect x="232" y="214" width="132" height="40" rx="5" stroke="#22252A" stroke-width="2"/>
+                    <text x="242" y="240" class="hw-en" font-size="16">New finding</text>
+
+                    <!-- 下半页同义替换与技巧 -->
+                    <text x="60" y="298" class="hw-cn" font-size="19">同义替换整理：</text>
+                    <text x="60" y="330" class="hw-en" font-size="17">plausible  ↔  credible</text>
+                    <text x="60" y="358" class="hw-en" font-size="17">scarce     ↔  insufficient</text>
+                    <text x="60" y="386" class="hw-en" font-size="17">attribute A to B</text>
+                    <text x="206" y="386" class="hw-cn" font-size="17">把A归因于B</text>
+                    <text x="60" y="418" class="hw-cn-red" font-size="18">定位：先扫专有名词与年份</text>
+                    <text x="60" y="446" class="hw-en" font-size="17">Watch out: only, never, all</text>
+                    <text x="60" y="476" class="hw-cn" font-size="17">段落主旨常在 however 后</text>
+                  </svg>
+                </div>
+              </div>
+            </div>
+            <div class="note-footer">
+              <div class="note-title-row">
+                <span class="note-name">雅思精读</span>
+              </div>
+              <div class="note-meta">18 页 · 前天</div>
+            </div>
+          </div>
+
+          <!-- 笔记 6：每日练字（书脊 #8A5A83） -->
+          <div class="note-card">
+            <div class="cover-slot">
+              <div class="note-cover">
+                <div class="spine-bar" style="background: var(--spine-calligraphy);"></div>
+                <div class="page-canvas">
+                  <!-- 米字格练字纸 + 真实行楷字体 + 少量红笔结构批注 -->
+                  <svg class="thumb-svg" viewBox="0 0 388 540" fill="none">
+                    <rect width="388" height="540" fill="#FFFFFF"/>
+                    <!-- 顶部日期手写 -->
+                    <text x="32" y="34" class="hw-cn" font-size="18">十月十四日 · 行楷基础字练习</text>
+
+                    <!-- 3x4 米字格阵列 -->
+                    <g stroke="#DCE0E6" stroke-width="1.5">
+                      <rect x="32" y="50" width="96" height="96"/>
+                      <rect x="146" y="50" width="96" height="96"/>
+                      <rect x="260" y="50" width="96" height="96"/>
+
+                      <rect x="32" y="166" width="96" height="96"/>
+                      <rect x="146" y="166" width="96" height="96"/>
+                      <rect x="260" y="166" width="96" height="96"/>
+
+                      <rect x="32" y="282" width="96" height="96"/>
+                      <rect x="146" y="282" width="96" height="96"/>
+                      <rect x="260" y="282" width="96" height="96"/>
+
+                      <rect x="32" y="398" width="96" height="96"/>
+                      <rect x="146" y="398" width="96" height="96"/>
+                      <rect x="260" y="398" width="96" height="96"/>
+                    </g>
+                    <!-- 格内十字与对角虚线 -->
+                    <g stroke="#E8EBF0" stroke-width="1.1" stroke-dasharray="4 3.5">
+                      <path d="M80 50V146M32 98H128M194 50V146M146 98H242M308 50V146M260 98H356"/>
+                      <path d="M80 166V262M32 214H128M194 166V262M146 214H242M308 166V262M260 214H356"/>
+                      <path d="M80 282V378M32 330H128M194 282V378M146 330H242M308 282V378M260 330H356"/>
+                      <path d="M80 398V494M32 446H128M194 398V494M146 446H242M308 398V494M260 446H356"/>
+                    </g>
+
+                    <!-- 行楷大字（STXingkai / KaiTi） -->
+                    <g class="hw-cn" font-size="68" text-anchor="middle">
+                      <text x="80" y="122">永</text>
+                      <text x="194" y="122">水</text>
+                      <text x="308" y="122">之</text>
+
+                      <text x="80" y="238">山</text>
+                      <text x="194" y="238">木</text>
+                      <text x="308" y="238">心</text>
+
+                      <text x="80" y="354">天</text>
+                      <text x="194" y="354">云</text>
+                      <text x="308" y="354">风</text>
+
+                      <text x="80" y="470">清</text>
+                      <text x="194" y="470">明</text>
+                    </g>
+
+                    <!-- 红笔运笔批改 -->
+                    <circle cx="80" cy="98" r="39" stroke="#C83E37" stroke-width="2" stroke-dasharray="5 4"/>
+                    <text x="84" y="160" class="hw-cn-red" font-size="15">捺舒展</text>
+                    <path d="M210 220L234 244" stroke="#C83E37" stroke-width="2.4" stroke-linecap="round"/>
+                    <text x="268" y="392" class="hw-cn-red" font-size="15">横折微斜</text>
+                  </svg>
+                </div>
+              </div>
+            </div>
+            <div class="note-footer">
+              <div class="note-title-row">
+                <span class="note-name">每日练字</span>
+              </div>
+              <div class="note-meta">15 页 · 本周</div>
+            </div>
+          </div>
+
+          <!-- ==================== 第二行（露出大半截，共 9 本） ==================== -->
+
+          <!-- 笔记 7：数电卡诺图（书脊 #B08A2E） -->
+          <div class="note-card">
+            <div class="cover-slot">
+              <div class="note-cover">
+                <div class="spine-bar" style="background: var(--spine-gold);"></div>
+                <div class="page-canvas">
+                  <!-- 方格纸 + 4x4 卡诺图 + 红笔圈最小项 + 与非门 + 真实手写公式 -->
+                  <svg class="thumb-svg" viewBox="0 0 388 540" fill="none">
+                    <defs>
+                      <pattern id="grid-n7" width="24" height="24" patternUnits="userSpaceOnUse">
+                        <path d="M24 0H0V24" stroke="#E8EBF0" stroke-width="1.1"/>
+                      </pattern>
+                    </defs>
+                    <rect width="388" height="540" fill="#FFFFFF"/>
+                    <rect width="388" height="540" fill="url(#grid-n7)"/>
+
+                    <!-- 标题与逻辑函数 -->
+                    <text x="26" y="42" class="hw-cn" font-size="22">四变量卡诺图化简</text>
+                    <text x="26" y="72" class="hw-en" font-size="16">F(A,B,C,D) = Σm(0,1,4,5,10,11,14,15)</text>
+
+                    <!-- 4x4 卡诺图 -->
+                    <rect x="82" y="118" width="224" height="224" stroke="#22252A" stroke-width="2.4"/>
+                    <path d="M138 118V342M194 118V342M250 118V342M82 174H306M82 230H306M82 286H306" stroke="#22252A" stroke-width="1.8"/>
+                    <path d="M44 88L82 118" stroke="#22252A" stroke-width="2"/>
+                    <text x="36" y="114" class="hw-en" font-size="14">AB</text>
+                    <text x="66" y="102" class="hw-en" font-size="14">CD</text>
+                    <!-- 格雷码行列头 -->
+                    <g class="hw-en" font-size="15" text-anchor="middle">
+                      <text x="110" y="110">00</text>
+                      <text x="166" y="110">01</text>
+                      <text x="222" y="110">11</text>
+                      <text x="278" y="110">10</text>
+                      <text x="60" y="152">00</text>
+                      <text x="60" y="208">01</text>
+                      <text x="60" y="264">11</text>
+                      <text x="60" y="320">10</text>
+                    </g>
+                    <!-- 格内手写 1 和 0 -->
+                    <g class="hw-en" font-size="22" text-anchor="middle">
+                      <text x="110" y="154">1</text><text x="166" y="154">1</text><text x="222" y="154">0</text><text x="278" y="154">0</text>
+                      <text x="110" y="210">1</text><text x="166" y="210">1</text><text x="222" y="210">0</text><text x="278" y="210">0</text>
+                      <text x="110" y="266">0</text><text x="166" y="266">0</text><text x="222" y="266">1</text><text x="278" y="266">1</text>
+                      <text x="110" y="322">0</text><text x="166" y="322">0</text><text x="222" y="322">1</text><text x="278" y="322">1</text>
+                    </g>
+                    <!-- 红笔圈出 2x2 最小项 -->
+                    <rect x="90" y="126" width="96" height="96" rx="16" stroke="#C83E37" stroke-width="2.6"/>
+                    <rect x="202" y="238" width="96" height="96" rx="16" stroke="#C83E37" stroke-width="2.6"/>
+
+                    <!-- 下方化简结果与与非门 -->
+                    <text x="26" y="382" class="hw-en" font-size="19">F = A'C' + AC</text>
+                    <path d="M26 390H174" stroke="#C83E37" stroke-width="2" stroke-linecap="round"/>
+                    <path d="M48 424H92M48 456H92M92 412H128C152 412 164 428 164 440C164 452 152 468 128 468H92V412Z" stroke="#22252A" stroke-width="2.4" stroke-linejoin="round"/>
+                    <circle cx="172" cy="440" r="7" stroke="#22252A" stroke-width="2.4"/>
+                    <path d="M180 440H236" stroke="#22252A" stroke-width="2.4"/>
+                    <text x="246" y="446" class="hw-en" font-size="18">F</text>
+                    <text x="26" y="502" class="hw-cn-red" font-size="17">注意格雷码顺序：00 01 11 10</text>
+                  </svg>
+                </div>
+              </div>
+            </div>
+            <div class="note-footer">
+              <div class="note-title-row">
+                <span class="note-name">数电卡诺图</span>
+              </div>
+              <div class="note-meta">29 页 · 上周</div>
+            </div>
+          </div>
+
+          <!-- 笔记 8：线性代数（书脊 #5B6470） -->
+          <div class="note-card">
+            <div class="cover-slot">
+              <div class="note-cover">
+                <div class="spine-bar" style="background: var(--spine-slate);"></div>
+                <div class="page-canvas">
+                  <!-- 横线纸 + 特征值矩阵推导 + 二维基向量变换 -->
+                  <svg class="thumb-svg" viewBox="0 0 388 540" fill="none">
+                    <rect width="388" height="540" fill="#FFFFFF"/>
+                    <g stroke="#E5E8EE" stroke-width="1.2">
+                      <path d="M0 56H388M0 84H388M0 112H388M0 140H388M0 168H388M0 196H388M0 224H388M0 252H388M0 280H388M0 308H388M0 336H388M0 364H388M0 392H388M0 420H388M0 448H388M0 476H388"/>
+                    </g>
+
+                    <!-- 标题与特征方程 -->
+                    <text x="26" y="46" class="hw-cn" font-size="22">特征值与特征向量</text>
+                    <text x="26" y="78" class="hw-en" font-size="18">Ax = λx   ⇒   det(A − λI) = 0</text>
+
+                    <!-- 行列式竖线 -->
+                    <path d="M46 106V230M254 106V230" stroke="#22252A" stroke-width="2.4" stroke-linecap="round"/>
+                    <!-- 矩阵元素 3x3 -->
+                    <g class="hw-en" font-size="20" text-anchor="middle">
+                      <text x="86" y="138">2−λ</text><text x="154" y="138">1</text><text x="218" y="138">0</text>
+                      <text x="86" y="176">0</text><text x="154" y="176">3−λ</text><text x="218" y="176">1</text>
+                      <text x="86" y="214">0</text><text x="154" y="214">0</text><text x="218" y="214">1−λ</text>
+                    </g>
+                    <!-- 红笔主对角线标出 λ -->
+                    <path d="M68 122L236 220" stroke="#C83E37" stroke-width="2.2" stroke-dasharray="6 4"/>
+                    <text x="268" y="176" class="hw-en" font-size="22">= 0</text>
+                    <text x="26" y="266" class="hw-en" font-size="18">λ1 = 2,  λ2 = 3,  λ3 = 1</text>
+                    <text x="236" y="266" class="hw-cn-red" font-size="17">对角线直读</text>
+
+                    <!-- 二维基向量变换草图 -->
+                    <path d="M72 418V292M52 398H318" stroke="#22252A" stroke-width="2.2" stroke-linecap="round"/>
+                    <path d="M72 398L192 314M178 313L194 313L188 328" stroke="#22252A" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+                    <text x="200" y="318" class="hw-en" font-size="17">v</text>
+                    <path d="M72 398L252 362M238 355L254 362L242 372" stroke="#C83E37" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+                    <text x="262" y="366" class="hw-en-red" font-size="17">Av = λv</text>
+
+                    <!-- 性质总结 -->
+                    <text x="26" y="458" class="hw-en" font-size="16">tr(A) = Σλi = 6,  det(A) = Πλi = 6</text>
+                    <text x="26" y="492" class="hw-cn" font-size="18">不同特征值对应特征向量线性无关</text>
+                  </svg>
+                </div>
+              </div>
+            </div>
+            <div class="note-footer">
+              <div class="note-title-row">
+                <span class="note-name">线性代数</span>
+              </div>
+              <div class="note-meta">31 页 · 上周</div>
+            </div>
+          </div>
+
+          <!-- 笔记 9：本周计划（书脊 #687849） -->
+          <div class="note-card">
+            <div class="cover-slot">
+              <div class="note-cover">
+                <div class="spine-bar" style="background: var(--spine-olive);"></div>
+                <div class="page-canvas">
+                  <!-- 点阵纸 + 流程框图 + 待办勾选清单 -->
+                  <svg class="thumb-svg" viewBox="0 0 388 540" fill="none">
+                    <defs>
+                      <pattern id="dot-n9" width="24" height="24" patternUnits="userSpaceOnUse">
+                        <circle cx="12" cy="12" r="1.4" fill="#D5D9E0"/>
+                      </pattern>
+                    </defs>
+                    <rect width="388" height="540" fill="#FFFFFF"/>
+                    <rect width="388" height="540" fill="url(#dot-n9)"/>
+
+                    <!-- 标题 -->
+                    <text x="26" y="42" class="hw-cn" font-size="22">第 9 周复习安排</text>
+                    <text x="218" y="42" class="hw-en" font-size="17">12.21 - 12.27</text>
+
+                    <!-- 手绘流程图 -->
+                    <rect x="34" y="68" width="128" height="52" rx="6" stroke="#22252A" stroke-width="2.2"/>
+                    <text x="58" y="102" class="hw-cn" font-size="20">整理错题</text>
+                    <path d="M162 94H212M202 86L212 94L202 102" stroke="#22252A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                    <rect x="218" y="68" width="132" height="52" rx="6" stroke="#22252A" stroke-width="2.2"/>
+                    <text x="242" y="102" class="hw-cn" font-size="20">限时刷卷</text>
+
+                    <!-- 下连分支 -->
+                    <path d="M98 120V162M284 120V162M98 162H284M191 162V198M183 189L191 198L199 189" stroke="#22252A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                    <rect x="66" y="202" width="250" height="56" rx="6" stroke="#C83E37" stroke-width="2.4"/>
+                    <text x="108" y="238" class="hw-cn-red" font-size="21">周六上午 · 模考复盘</text>
+
+                    <!-- 待办勾选列表 -->
+                    <rect x="34" y="290" width="22" height="22" rx="3" stroke="#22252A" stroke-width="2.1"/>
+                    <path d="M39 301L44 307L53 295" stroke="#C83E37" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+                    <text x="68" y="308" class="hw-cn" font-size="19">模电第四章错题重做一遍</text>
+
+                    <rect x="34" y="336" width="22" height="22" rx="3" stroke="#22252A" stroke-width="2.1"/>
+                    <path d="M39 347L44 353L53 341" stroke="#C83E37" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+                    <text x="68" y="354" class="hw-cn" font-size="19">默写高数分部积分与泰勒表</text>
+
+                    <rect x="34" y="382" width="22" height="22" rx="3" stroke="#22252A" stroke-width="2.1"/>
+                    <text x="68" y="400" class="hw-cn" font-size="19">电路二阶暂态响应习题 6 道</text>
+
+                    <rect x="34" y="428" width="22" height="22" rx="3" stroke="#22252A" stroke-width="2.1"/>
+                    <text x="68" y="446" class="hw-cn" font-size="19">剑雅 18 精读 + 每日练字</text>
+
+                    <text x="34" y="496" class="hw-cn-red" font-size="18">提醒：周五 18:00 前交数电实验报告</text>
+                  </svg>
+                </div>
+              </div>
+            </div>
+            <div class="note-footer">
+              <div class="note-title-row">
+                <span class="note-name">本周计划</span>
+              </div>
+              <div class="note-meta">11 页 · 两周前</div>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+    </div>
+  </main>
+</div>
+</body>
+</html>
