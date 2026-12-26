@@ -1,0 +1,230 @@
+// Script-driven probe for PenDot. Loaded beside snpendot in a renamed SpeedyNote copy.
+#include <QtWidgets>
+#include <QGenericPlugin>
+#include <QtGui/qpa/qwindowsysteminterface.h>
+#include <windows.h>
+Q_GUI_EXPORT void qt_handleKeyEvent(QWindow *window, QEvent::Type t, int k, Qt::KeyboardModifiers mods, const QString &text, bool autorep, ushort count);
+
+static POINT fake={-1,-1};
+static BOOL WINAPI getPos(LPPOINT p){if(fake.x==-1)return FALSE;*p=fake;return TRUE;}
+static BOOL WINAPI setPos(int x,int y){fake={x,y};return TRUE;}
+static int patchImport(const wchar_t *mod,const char *name,void *fn){
+    auto *b=reinterpret_cast<BYTE*>(GetModuleHandleW(mod));if(!b)return -1;
+    auto *nt=reinterpret_cast<IMAGE_NT_HEADERS*>(b+reinterpret_cast<IMAGE_DOS_HEADER*>(b)->e_lfanew);
+    auto d=nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];int n=0;
+    for(auto *i=reinterpret_cast<IMAGE_IMPORT_DESCRIPTOR*>(b+d.VirtualAddress);i->Name;++i){
+        auto *o=reinterpret_cast<IMAGE_THUNK_DATA*>(b+i->OriginalFirstThunk);auto *t=reinterpret_cast<IMAGE_THUNK_DATA*>(b+i->FirstThunk);
+        for(;o->u1.AddressOfData;++o,++t){
+            if(IMAGE_SNAP_BY_ORDINAL(o->u1.Ordinal))continue;
+            if(strcmp(reinterpret_cast<IMAGE_IMPORT_BY_NAME*>(b+o->u1.AddressOfData)->Name,name))continue;
+            DWORD old;VirtualProtect(&t->u1.Function,8,PAGE_READWRITE,&old);t->u1.Function=reinterpret_cast<ULONGLONG>(fn);VirtualProtect(&t->u1.Function,8,old,&old);++n;
+        }
+    }
+    return n;
+}
+class Probe final:public QObject{
+    Q_OBJECT
+    QString dir=qEnvironmentVariable("QA_DIR");
+    QStringList lines;int at=0;int gap=90;
+    QHash<QWidget*,QPointF> pans;
+    QPointer<QWidget> view;
+    QPointingDevice *pen;
+    bool penCursor=true,penMouse=true;int startTries=0;
+    void log(const QString &s){QFile f(dir+"/log.txt");if(f.open(QIODevice::Append))f.write((s+"\n").toUtf8());}
+    QWidget *main(){
+        QWidget *r=nullptr;
+        for(auto *w:QApplication::topLevelWidgets())if(w->inherits("MainWindow")&&w->isVisible()){r=w;if(w==QApplication::activeWindow())break;}
+        return r;
+    }
+    QList<QWidget*> views(){
+        QList<QWidget*> l;auto *m=main();if(!m)return l;
+        for(auto *w:m->findChildren<QWidget*>())if(w->inherits("DocumentViewport")&&w->isVisible())l<<w;
+        std::sort(l.begin(),l.end(),[](QWidget*a,QWidget*b){return a->mapToGlobal(QPoint()).x()<b->mapToGlobal(QPoint()).x();});
+        return l;
+    }
+    QWidget *cur(){if(view&&view->isVisible())return view;auto l=views();return l.isEmpty()?nullptr:l[0];}
+    double camera(QWidget *v,QPointF &pan){
+        connect(v,SIGNAL(panChanged(QPointF)),this,SLOT(moved(QPointF)),Qt::UniqueConnection);
+        QMetaObject::invokeMethod(v,"scrollBy",Qt::DirectConnection,Q_ARG(QPointF,QPointF()),Q_ARG(bool,false));
+        pan=pans.value(v);QPointF c;
+        QMetaObject::invokeMethod(v,"currentCenterPosition",Qt::DirectConnection,Q_RETURN_ARG(QPointF,c));
+        return v->width()*.5/(c.x()-pan.x());
+    }
+    // t:NAME tab, w:x,y fractions of the main window, W:x,y its pixels, d:x,y document, v:x,y view pixels, f:x,y view fractions, s:x,y fractions of an overlay window
+    QPointF place(const QString &t,QWidget *&w){
+        if(t[0]=='t'){
+            w=main();for(auto *b:w->findChildren<QTabBar*>())if(b->inherits("TabBar")&&b->isVisible())for(int i=0;i<b->count();++i)
+                if(b->tabText(i).endsWith(t.mid(2)))return b->mapTo(w,b->tabRect(i).center()-QPoint(b->tabRect(i).width()/5,0));
+            log("  ERR no tab "+t);return {};
+        }
+        auto n=t.mid(2).split(',');
+        if(n.size()<2){log("  ERR bad place "+t);w=nullptr;return {};}QPointF p(n[0].toDouble(),n[1].toDouble());
+        if(t[0]=='w'||t[0]=='W'){w=main();return t[0]=='W'?p:QPointF(p.x()*w->width(),p.y()*w->height());}
+        QWidget *a=QApplication::activeWindow();
+        if(t[0]=='s'){w=a;return QPointF(p.x()*w->width(),p.y()*w->height());}
+        auto *v=cur();w=v;if(!v)return {};
+        if(t[0]=='f')p=QPointF(p.x()*v->width(),p.y()*v->height());
+        else if(t[0]!='v'){QPointF pan;double z=camera(v,pan);p=(p-pan)*z;}
+        // the overlay is on top, so Windows would deliver the pen to it
+        if(a&&a->objectName().startsWith("PenDot")&&a->isWindow()&&a!=v->window()){w=a;p=a->mapFromGlobal(v->mapToGlobal(p));}
+        return p;
+    }
+    void raw(QWidget *w,QPointF p,int phase,bool isPen,Qt::MouseButton b=Qt::LeftButton){ // 0 move/hover 1 down 2 up 3 drag
+        auto *top=w->window();auto *h=top->windowHandle();if(!h){log("ERR no handle");return;}
+        const double R=h->devicePixelRatio();const QPointF g=w->mapToGlobal(p)*R,l=g-top->mapToGlobal(QPointF())*R;
+        if(!isPen||penCursor)fake={qRound(g.x()),qRound(g.y())};
+        const Qt::MouseButtons held=(phase==1||phase==3)?Qt::MouseButtons(b):Qt::NoButton;
+        const auto type=phase==1?QEvent::MouseButtonPress:phase==2?QEvent::MouseButtonRelease:QEvent::MouseMove;
+        const auto mb=(phase==1||phase==2)?b:Qt::NoButton;
+        if(isPen){
+            QWindowSystemInterface::handleTabletEvent(h,GetTickCount64(),pen,l,g,held,held?0.6:0,0,0,0,0,0,Qt::NoModifier);QWindowSystemInterface::flushWindowSystemEvents();
+            if(!penMouse)return;
+            if(!w->isVisible()&&phase==2){ // Windows sends the promoted mouse-up to whatever is below
+                auto *m=main();if(!m)return;h=m->windowHandle();const QPointF ll=g-m->mapToGlobal(QPointF())*R;
+                QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(h,GetTickCount64(),ll,g,held,mb,type,Qt::NoModifier,Qt::MouseEventSynthesizedBySystem);return;
+            }
+            QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(h,GetTickCount64(),l,g,held,mb,type,Qt::NoModifier,Qt::MouseEventSynthesizedBySystem);
+        }else QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(h,GetTickCount64(),l,g,held,mb,type,Qt::NoModifier,Qt::MouseEventNotSynthesized);
+    }
+    void state(){
+        QStringList s;auto *m=main();auto *a=QApplication::activeWindow();
+        s<<"active="+(a?QString(a->metaObject()->className())+"/"+a->objectName():QString("-"));
+        if(auto *pop=QApplication::activePopupWidget())s<<"popup="+pop->objectName();
+        if(auto *mo=QApplication::activeModalWidget())s<<"modal="+QString(mo->metaObject()->className());
+        if(!m){log("  state "+s.join(" ")+" no main");return;}
+        for(auto *b:m->findChildren<QAbstractButton*>())if(b->inherits("ToolButton")&&b->isVisible()&&b->isChecked())s<<"btn["+b->toolTip()+"]";
+        for(auto *w:m->findChildren<QWidget*>())if(w->inherits("ColorPresetButton")&&w->property("selected").toBool()&&QString(w->parentWidget()->metaObject()->className())=="PenSubToolbar")s<<"pen="+w->property("color").value<QColor>().name();
+        int i=0;for(auto *v:views()){
+            bool sel=false;for(auto *x:m->actions())if(x->objectName()=="object.bring_front")sel=x->isEnabled();
+            QPointF pan;double z=camera(v,pan);
+            s<<QString("v%1%2(tool=%3 uni=%4 %5x%6 pan=%7,%8 z=%9 cur=%10%11)").arg(i++).arg(v==cur()?"*":"").arg(v->property("pdTool").toString()).arg(v->property("pdUnified").toInt()).arg(v->width()).arg(v->height()).arg(pan.x(),0,'f',1).arg(pan.y(),0,'f',1).arg(z,0,'f',3).arg(int(v->cursor().shape())).arg(v->hasFocus()?" focus":"");
+            if(v==cur())s<<"obj="+QString::number(sel);
+        }
+        {auto l=views();if(l.size()==2)s<<QString("active=")+(l[0]->parentWidget()->styleSheet().contains("solid transparent")?"R":"L");}
+        for(auto *d:m->findChildren<QWidget*>("PenDotDrop"))if(d->isVisible())s<<"drop";
+        if(auto *cb=m->findChild<QCheckBox*>("PenDotInclude"))s<<"include="+QString::number(cb->isChecked())+(cb->isVisible()?"":"(hidden)");
+        if(auto *l=m->findChild<QLabel*>("PenDotMessage");l&&l->isVisible())s<<"toast="+l->text();
+        for(auto *w:QApplication::topLevelWidgets())if(w->inherits("QTipLabel")&&w->isVisible())s<<"tip="+static_cast<QLabel*>(w)->text();
+        for(auto *b:m->findChildren<QTabBar*>())if(b->inherits("TabBar")&&b->count()){QStringList t;for(int k=0;k<b->count();k++)t<<(k==b->currentIndex()?"*":"")+b->tabText(k);s<<"tabs["+t.join("|")+"]";}
+        for(auto *o:QApplication::topLevelWidgets())if(o->isVisible()&&o!=m&&!o->inherits("QTipLabel"))s<<"top="+QString(o->metaObject()->className())+"/"+o->objectName()+QString("@%1,%2 %3x%4").arg(o->x()).arg(o->y()).arg(o->width()).arg(o->height());
+        s<<QString("win=%1,%2 %3x%4%5%6%7").arg(m->x()).arg(m->y()).arg(m->width()).arg(m->height()).arg(m->isMaximized()?" max":"").arg(m->isFullScreen()?" full":"").arg(m->isMinimized()?" min":"");
+        log("  state "+s.join(" "));
+    }
+    static void copyDir(const QString &a,const QString &b){
+        QDir().mkpath(b);for(auto i:QDir(a).entryInfoList(QDir::Files|QDir::Dirs|QDir::NoDotAndDotDot|QDir::Hidden)){
+            if(i.isDir())copyDir(i.filePath(),b+"/"+i.fileName());else QFile::copy(i.filePath(),b+"/"+i.fileName());}
+    }
+    int run(const QString &line){
+        auto a=line.split(' ',Qt::SkipEmptyParts);const QString c=a.takeFirst();auto *m=main();
+        if(c=="wait")return a[0].toInt();
+        if(c=="gap"){gap=a[0].toInt();return 1;}
+        if(c=="state"){state();return 1;}
+        if(c=="note"){return 1;}
+        if(c=="pencursor"){penCursor=a[0].toInt();return 1;}
+        if(c=="penmouse"){penMouse=a[0].toInt();return 1;}
+        if(c=="cursor"){fake={a[0].toInt(),a[1].toInt()};return 1;}
+        if(c=="fire"){QAction *x=nullptr;if(m)for(auto *t:m->actions())if(t->objectName()==a[0])x=t;
+            if(!x)log("  ERR no action");else if(!x->isEnabled())log("  disabled");else QTimer::singleShot(0,x,&QAction::trigger);return gap;}
+        if(c=="key"){ // key F7 cs [auto]
+            QKeySequence ks(a[0]);int k=ks[0].key();Qt::KeyboardModifiers mo;const QString f=a.value(1);
+            if(f.contains('c'))mo|=Qt::ControlModifier;if(f.contains('s'))mo|=Qt::ShiftModifier;if(f.contains('a'))mo|=Qt::AltModifier;
+            QWidget *t=QApplication::activePopupWidget();if(!t)t=QApplication::activeWindow();if(!t){log("  ERR no active window");return gap;}
+            QWindow *h=t->windowHandle();QPointer<QWindow> keep(h);
+            // tablet driver: Ctrl, Shift, then the key
+            qt_handleKeyEvent(h,QEvent::KeyPress,k,mo,QString(),a.contains("auto"),1);
+            if(keep)qt_handleKeyEvent(keep,QEvent::KeyRelease,k,mo,QString(),false,1);
+            return gap;}
+        if(c=="pen"||c=="mouse"||c=="right"||c=="penright"){ // tap | path; pen d:1,2 d:3,4 ...
+            const bool isPen=c.startsWith("pen");const auto b=c.contains("right")?Qt::RightButton:Qt::LeftButton;
+            QWidget *w=nullptr;QList<QPointF> p;for(auto &t:a)p<<place(t,w);if(!w){log("  ERR no target");return gap;}
+            QPointer<QWidget> keep(w);
+            raw(w,p[0],0,isPen,b);raw(w,p[0],1,isPen,b);
+            for(int i=1;i<p.size()&&keep;++i)for(int s=1;s<=6&&keep;++s)raw(w,p[i-1]+(p[i]-p[i-1])*(s/6.),3,isPen,b);
+            if(keep)raw(w,p.last(),2,isPen,b);
+            return gap;}
+        if(c=="hover"||c=="penhover"||c=="pendown"||c=="penup"||c=="pendrag"||c=="mdown"||c=="mup"||c=="mdrag"){
+            QWidget *w=nullptr;auto p=place(a[0],w);if(!w){log("  ERR");return gap;}
+            raw(w,p,c.endsWith("down")?1:c.endsWith("up")?2:c.endsWith("drag")?3:0,c.startsWith("pen"));return gap;}
+        if(c=="rect"||c=="penrect"){ // loop around doc box x y w h
+            double x=a[0].toDouble(),y=a[1].toDouble(),w=a[2].toDouble(),h=a[3].toDouble();
+            auto t=[](double x,double y){return QString("d:%1,%2").arg(x).arg(y);};
+            return run((c=="rect"?"mouse ":"pen ")+QStringList{t(x,y),t(x+w,y),t(x+w,y+h),t(x,y+h),t(x,y+4)}.join(' '));}
+        if(c=="menu"||c=="menuclick"){
+            QMenu *q=nullptr;for(auto *w:QApplication::topLevelWidgets())if(w->objectName()=="PenDotEdit"&&w->isVisible())q=qobject_cast<QMenu*>(w);
+            if(!q){log("  FAIL no menu");return gap;}
+            if(a.isEmpty()){QStringList s;for(auto *x:q->actions())if(!x->isSeparator())s<<x->text()+(x->isEnabled()?"":"(off)");log(QString("  menu @%1,%2 ").arg(q->x()).arg(q->y())+s.join(" "));return 1;}
+            for(auto *x:q->actions())if(x->objectName()=="pd."+a[0]){
+                if(!x->isEnabled()){log("  FAIL disabled "+a[0]);q->close();return gap;}
+                if(c=="menu")x->trigger();
+                else{auto p=QPointF(q->actionGeometry(x).center());QPointer<QWidget> k(q);raw(q,p,0,true);raw(q,p,1,true);if(k)raw(q,p,2,true);}
+                return gap;}
+            log("  FAIL no item "+a[0]);q->close();return gap;}
+        if(c=="menuclose"){if(auto *p=QApplication::activePopupWidget())p->close();return gap;}
+        if(c=="include"){auto *cb=m->findChild<QCheckBox*>("PenDotInclude");if(!cb)log("  FAIL no switch");else if(cb->isChecked()!=(a[0]=="1"))cb->click();return gap;}
+        if(c=="view"){auto l=views();view=a[0]=="-"?nullptr:l.value(a[0].toInt());return 1;}
+        if(c=="focus"){if(cur())cur()->setFocus();return gap;}
+        if(c=="page"){QMetaObject::invokeMethod(cur(),"scrollToPage",Qt::DirectConnection,Q_ARG(int,a[0].toInt()));return gap*3;}
+        if(c=="tab"){for(auto *b:m->findChildren<QTabBar*>())if(b->inherits("TabBar"))for(int i=0;i<b->count();i++)if(b->tabText(i).endsWith(a[0]))b->setCurrentIndex(i);return gap*3;}
+        if(c=="split"){for(auto *b:m->findChildren<QTabBar*>())if(b->inherits("TabBar"))for(int i=0;i<b->count();i++)if(b->tabText(i).endsWith(a[0])){QMetaObject::invokeMethod(b,"splitRequested",Qt::DirectConnection,Q_ARG(int,i));return gap*4;}return gap;}
+        if(c=="ratio"){for(auto *b:m->findChildren<QSplitter*>())if(b->count()==2&&qobject_cast<QStackedWidget*>(b->widget(1))){int n=b->width();b->setSizes({int(n*a[0].toDouble()),n-int(n*a[0].toDouble())});QMetaObject::invokeMethod(b,"splitterMoved",Qt::DirectConnection,Q_ARG(int,1),Q_ARG(int,1));}return gap*3;}
+        if(c=="open"){QProcess::startDetached(QCoreApplication::applicationFilePath(),{dir+"/"+a[0]});return 1500;}
+        if(c=="win"){m->showNormal();m->setGeometry(a[0].toInt(),a[1].toInt(),a[2].toInt(),a[3].toInt());return gap*4;}
+        if(c=="max"){m->showMaximized();return gap*4;} if(c=="min"){m->showMinimized();return gap*4;}
+        if(c=="normal"){m->showNormal();return gap*4;} if(c=="activate"&&m){m->activateWindow();return gap;}
+        if(c=="hide"){if(m)m->hide();return gap;} if(c=="show"){for(auto *w:QApplication::topLevelWidgets()){if(w->inherits("MainWindow")){w->show();w->activateWindow();}else if(w->inherits("Launcher"))w->hide();}return gap*4;}
+        if(c=="clip"){QImage i(a[0].toInt(),a[1].toInt(),QImage::Format_RGB32);i.fill(QColor(a[2]));QGuiApplication::clipboard()->setImage(i);return gap;}
+        if(c=="cliptext"){QGuiApplication::clipboard()->setText(a[0]);return gap;}
+        if(c=="clipinfo"){auto *d=QGuiApplication::clipboard()->mimeData();log("  clip "+(d?d->formats().join(","):QString("-"))+" img="+(d&&d->hasImage()?QString("%1x%2").arg(QGuiApplication::clipboard()->image().width()).arg(QGuiApplication::clipboard()->image().height()):"0"));return 1;}
+        if(c=="snap"){if(m)for(auto *t:m->actions())if(t->objectName()=="file.save"&&t->isEnabled())t->trigger();
+            QTimer::singleShot(200,this,[this,a]{for(auto i:QDir(dir).entryInfoList({"*.snb"},QDir::Dirs))copyDir(i.filePath(),dir+"/snap-"+a[0]+"/"+i.fileName());});return 520;}
+        if(c=="grab"){QScreen *s=QGuiApplication::primaryScreen();Q_UNUSED(s);
+            if(auto *p=QApplication::activePopupWidget())p->grab().save(dir+"/"+a[0]+"-popup.png");
+            auto *x=QApplication::activeWindow();if(x&&x!=m&&!x->inherits("MainWindow"))x->grab().save(dir+"/"+a[0]+"-top.png");
+            if(m)m->grab().save(dir+"/"+a[0]+".png");return gap;}
+        if(c=="methods"){for(auto *o:m->findChildren<QObject*>())if(o->inherits(a[0].toUtf8())){auto *mo=o->metaObject();for(int i=mo->methodOffset();i<mo->methodCount();++i)log("  "+mo->method(i).methodSignature());for(int i=mo->propertyOffset();i<mo->propertyCount();++i)log(QString("  prop ")+mo->property(i).name());break;}return 1;}
+        if(c=="actions"){QStringList s;for(auto *t:m->actions())s<<t->objectName()+"="+t->shortcut().toString()+(t->isEnabled()?"":"(off)");log("  "+s.join(" "));return 1;}
+        if(c=="click"){for(auto *b:m->findChildren<QAbstractButton*>())if(b->isVisible()&&(b->toolTip().contains(a.join(' '))||b->text()==a.join(' '))){b->click();return gap;}log("  ERR no button");return gap;}
+        if(c=="dialog"){auto *d=QApplication::activeModalWidget();if(!d){log("  no dialog");return 1;}
+            for(auto *l:d->findChildren<QLabel*>())if(!l->text().isEmpty())log("  dlg "+l->text().left(160));
+            for(auto *b:d->findChildren<QAbstractButton*>())if(b->text().remove('&')==a.value(0)){b->click();return gap*3;}
+            QStringList s;for(auto *b:d->findChildren<QAbstractButton*>())s<<b->text();log("  buttons "+s.join("|"));return 1;}
+        if(c=="lineedit"){auto *e=new QLineEdit(m);e->setObjectName("QAEdit");e->show();e->setFocus();return gap;}
+        if(c=="lineeditoff"){delete m->findChild<QLineEdit*>("QAEdit");return gap;}
+        if(c=="lock"||c=="unlock"){static HANDLE mx=CreateMutexW(nullptr,FALSE,L"Local\\PenDotQAClip");if(c=="lock")WaitForSingleObject(mx,25000);else ReleaseMutex(mx);return 1;}
+        if(c=="time"){static QElapsedTimer t;if(t.isValid())log("  ms "+QString::number(t.elapsed()));t.start();return 1;}
+        if(c=="quit"){QTimer::singleShot(0,qApp,[]{QApplication::closeAllWindows();});return 1200;}
+        if(c=="busy"){Sleep(a[0].toInt());return gap;}
+        if(c=="closewin"){QTimer::singleShot(0,m,&QWidget::close);return gap*4;}
+        log("  ERR unknown "+c);return 1;
+    }
+private slots:
+    void moved(QPointF p){pans[static_cast<QWidget*>(sender())]=p;}
+    void step(){
+        if(at==0&&!qEnvironmentVariableIsSet("QA_NOWAIT")){
+            if(views().isEmpty()||!QApplication::activeWindow()){
+                if(++startTries>70){log("ABORT not ready active="+QString(QApplication::activeWindow()?QApplication::activeWindow()->metaObject()->className():"-"));if(!views().isEmpty())state();log("DONE");return;}
+                if(startTries%5==0&&main())main()->activateWindow();
+                QTimer::singleShot(150,this,&Probe::step);return;}
+        }
+        if(at==0&&!qEnvironmentVariableIsSet("QA_KEEPSESSION"))if(auto *d=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())){
+            log("start dialog: "+d->text().left(120));if(qEnvironmentVariableIsSet("QA_YES")&&d->button(QMessageBox::Yes))d->button(QMessageBox::Yes)->click();else if(d->button(QMessageBox::No))d->button(QMessageBox::No)->click();else d->reject();QTimer::singleShot(500,this,&Probe::step);return;}
+        if(at>=lines.size()){log("DONE");return;}
+        const QString l=lines[at++].trimmed();
+        if(l.isEmpty()||l.startsWith('#')){step();return;}
+        log("> "+l);
+        QTimer::singleShot(0,this,[this,l]{int w=run(l);QTimer::singleShot(qMax(1,w),this,&Probe::step);});
+    }
+public:
+    Probe(){
+        pen=new QPointingDevice("QA pen",77,QInputDevice::DeviceType::Stylus,QPointingDevice::PointerType::Pen,
+            QInputDevice::Capability::Position|QInputDevice::Capability::Pressure|QInputDevice::Capability::Hover,1,3,QString(),QPointingDeviceUniqueId(),this);
+        QWindowSystemInterface::registerInputDevice(pen);
+        log(QString("hooks %1 %2").arg(patchImport(L"qwindows.dll","GetCursorPos",(void*)getPos)).arg(patchImport(L"qwindows.dll","SetCursorPos",(void*)setPos)));
+        fake={600,400};
+        QFile f(dir+"/script.txt");if(f.open(QIODevice::ReadOnly))lines=QString::fromUtf8(f.readAll()).split('\n');
+        QTimer::singleShot(900,this,&Probe::step);
+    }
+};
+class P:public QGenericPlugin{Q_OBJECT Q_PLUGIN_METADATA(IID QGenericPluginFactoryInterface_iid FILE "probe.json")
+public:QObject *create(const QString&,const QString&)override{return QRegularExpression("/sn[1-6]\\.exe$").match(QCoreApplication::applicationFilePath()).hasMatch()?new Probe:nullptr;}};
+#include "probe.moc"

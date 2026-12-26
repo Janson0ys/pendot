@@ -68,7 +68,7 @@ static void installSwitch(QWidget *win) {
     button->setCursor(Qt::PointingHandCursor);
     button->setStyleSheet("QCheckBox#PenDotInclude {font: 14px 'Microsoft YaHei UI';spacing:5px; padding:3px 6px;border:1px solid #969699;border-radius:6px;}"
         "QCheckBox#PenDotInclude:checked {background:#29292c;color:white;border-color:#29292c;}"
-        "QCheckBox#PenDotInclude::indicator {width:0px;height:0px;}");
+        "QCheckBox#PenDotInclude::indicator {width:0px;height:0px;border:none;image:none;background:transparent;}");
     auto render=[button](bool on){button->setText(on?QStringLiteral("✓ 包含图片"):QStringLiteral("仅选笔迹"));};
     button->setChecked(QSettings(preferencesPath(),QSettings::IniFormat).value("selection/images",true).toBool());
     render(button->isChecked());
@@ -93,8 +93,12 @@ class Selection final:public QObject {
     ToolType tool=ToolType::Pen,back=ToolType::Pen;
     bool ink=false, unified=false, internal=false,tracking=false,down=false,consumeUp=false;
     bool receiving=false,modified=false,clipboardOK=false, otherClick=false;
+    bool touching=false;   // a stroke is being written, whatever the tool
+    int later=0;           // side key pressed meanwhile: 1 lower, 2 upper
     QPointer<QMenu> openMenu;
-    QPolygonF loop,previousLoop;
+    QPolygonF loop,previousLoop;   // loop: viewport pixels. previousLoop: document units, so it survives scrolling.
+    bool outside=false;
+    static inline QPointer<Selection> waiting;   // the viewport whose copy is waiting for a tap
     QElapsedTimer menuAt;
     QPointF pan;
     bool gotPan=false;
@@ -117,6 +121,44 @@ class Selection final:public QObject {
         QMouseEvent ev(t,p,v->mapToGlobal(p), t==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,
                        t==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);
         QApplication::sendEvent(v,&ev);
+    }
+    bool camera(QPointF &origin,qreal &unit){   // document point = origin + pixel * unit
+        gotPan=false;QPointF c;
+        if(!QMetaObject::invokeMethod(v,"scrollBy",Qt::DirectConnection,Q_ARG(QPointF,QPointF()),Q_ARG(bool,false))||!gotPan||
+           !QMetaObject::invokeMethod(v,"currentCenterPosition",Qt::DirectConnection,Q_RETURN_ARG(QPointF,c)))return false;
+        origin=pan;unit=(c.x()-pan.x())/(v->width()/2.);
+        return qIsFinite(unit)&&unit>0;
+    }
+    QPolygonF convert(const QPolygonF &path,bool toDocument){
+        QPointF o;qreal u=1;QPolygonF out;
+        if(camera(o,u))for(const auto &p:path)out<<(toDocument?o+p*u:(p-o)/u);
+        return out;
+    }
+    // The canvas shows an open hand beside the pages. It allows some slack around each page.
+    bool besidePage(const QPointF &p){
+        QMouseEvent ev(QEvent::MouseMove,p,v->mapToGlobal(p),Qt::NoButton,Qt::NoButton,Qt::NoModifier);
+        QApplication::sendEvent(v,&ev);
+        return v->cursor().shape()==Qt::OpenHandCursor;
+    }
+    bool ontoPage(QPointF &p){
+        constexpr qreal EDGE=6.2,INWARD=7;   // the canvas allows 6 px; step back a little further than that
+        if(besidePage(p)){
+            // Changing the tool is what makes the canvas drop the hand again.
+            const bool lasso=tool==ToolType::Lasso;
+            fire(lasso?"object.mode_select":"tool.lasso");fire(lasso?"tool.lasso":"object.mode_select");
+            return false;
+        }
+        for(const QPointF d:{QPointF(1,0),QPointF(-1,0),QPointF(0,1),QPointF(0,-1)})
+            if(besidePage(p+d*EDGE))p-=d*INWARD;
+        besidePage(p);
+        return true;
+    }
+    bool paneReady(){   // actions run in the active pane
+        if(activePaper(win())==v)return true;
+        auto *other=activePaper(win());
+        if(!other)return false;
+        fire(v->mapToGlobal(QPoint()).x()<other->mapToGlobal(QPoint()).x()?"view.focus_left_pane":"view.focus_right_pane");
+        return activePaper(win())==v;
     }
     void tap(const QPointF &p){
         mouse(p,QEvent::MouseButtonPress);mouse(p,QEvent::MouseButtonRelease);
@@ -156,19 +198,24 @@ class Selection final:public QObject {
     }
     void afterLoop(QPolygonF path) {
         if(!unified||tool!=ToolType::Lasso||!v->isVisible()||down||!win()->isActiveWindow())return;
-        if(ink){if(path.size()>=3)previousLoop=path;return;}
+        if(ink){   // still set after a release: the selection was only moved, keep the loop that made it
+            if(previousLoop.isEmpty() && path.size()>=3)previousLoop=convert(path,true);
+            return;
+        }
         previousLoop.clear();
         if(images())pick(path);
     }
     void arm(){
         if(stored==Stored::Empty)return;
-        receiving=true;
-        toast(win(),QStringLiteral("点一下放置 · Esc 取消"),2800);
+        receiving=true;waiting=this;
+        toast(win(),stored==Stored::Image?QStringLiteral("点一下放图片，点的位置是左上角 · Esc 取消"):QStringLiteral("点一下放置 · Esc 取消"),2800);
     }
     bool put(QPoint p){
+        outside=false;
         if(stored==Stored::Empty || !win()->isActiveWindow()||!v->isVisible()||!v->rect().contains(p)||v->childAt(p))return false;
         QScopedValueRollback<bool> lock(internal,true);
         v->setFocus(Qt::OtherFocusReason);
+        if(!paneReady())return false;
         modified=false;
         if(stored==Stored::Image){
             // Non-image subtype forces the native object clipboard instead of a stale system screenshot.
@@ -176,6 +223,9 @@ class Selection final:public QObject {
             // A fresh selection gesture establishes the target page even in two-column layout.
             if(hasObject()){fire("tool.lasso");fire("object.mode_text");fire("object.mode_select");}
             if(tool!=ToolType::ObjectSelect)return false;
+            QPointF spot=p;
+            if(!ontoPage(spot)){outside=true;return false;}
+            p=spot.toPoint();
             const QPoint gp=v->mapToGlobal(p);
             if(QLineF(QCursor::pos(),gp).length()>2)QCursor::setPos(gp);
             tap(p);
@@ -186,15 +236,12 @@ class Selection final:public QObject {
             return inserted;
         }
         if(!fire("tool.lasso")||tool!=ToolType::Lasso)return false;
-        gotPan=false;
-        if(!QMetaObject::invokeMethod(v,"scrollBy",Qt::DirectConnection,Q_ARG(QPointF,QPointF()),Q_ARG(bool,false))||!gotPan)return false;
-        QPointF c;
-        if(!QMetaObject::invokeMethod(v,"currentCenterPosition",Qt::DirectConnection,Q_RETURN_ARG(QPointF,c)))return false;
-        const QPointF center(v->width()/2.,v->height()/2.),old=pan;
-        const auto z=(c.x()-old.x())/center.x();
-        if(!qIsFinite(z)||z<=0)return false;
+        QPointF spot=p,old;qreal z=1;
+        if(!ontoPage(spot)){outside=true;return false;}
+        if(!camera(old,z))return false;
+        const QPointF center(v->width()/2.,v->height()/2.);
         auto setPan=[&](QPointF x){return QMetaObject::invokeMethod(v,"setPanOffset",Qt::DirectConnection,Q_ARG(QPointF,x),Q_ARG(bool,false));};
-        if(!setPan(old+(p-center)*z))return false;
+        if(!setPan(old+(spot-center)*z))return false;
         modified=false;
         const bool ok=QMetaObject::invokeMethod(v,"pasteLassoSelection",Qt::DirectConnection);
         setPan(old);
@@ -207,7 +254,7 @@ class Selection final:public QObject {
         if(id=="write"){returnToWrite();return;}
         if(!selected())return;
         if(id=="image"){
-            const QPolygonF savedPath=previousLoop;
+            const QPolygonF savedPath=convert(previousLoop,false);
             if(!pick(savedPath,true))toast(win(),QStringLiteral("圈内未找到可选图片"));
             return;
         }
@@ -256,7 +303,10 @@ private slots:
         tool=next;v->setProperty("pdTool",int(tool));
         if(tool!=ToolType::Lasso){ink=false;tracking=false;}
         if(tool==ToolType::Lasso)unifiedMode(true);
-        if(!selecting()){unifiedMode(false);receiving=false;}
+        if(!selecting()){
+            unifiedMode(false);receiving=false;
+            if(!internal && waiting && waiting->win()==win() && activePaper(win())==v)waiting->receiving=false;
+        }
         if(!internal && tool==ToolType::Lasso && !wasSelect)
             toast(win(),images()?QStringLiteral("圈选笔迹或点选图片 · 下键打开菜单"):QStringLiteral("仅圈选笔迹 · 下键打开菜单"),1550);
     }
@@ -284,7 +334,11 @@ public:
         return s?s:new Selection(paper);
     }
     void side(bool upper) {
-        if(down)return;
+        if(down||touching){later=upper?2:1;return;}   // finish the stroke first
+        if(openMenu){   // the key that opened the menu closes it, the upper key goes on to writing
+            openMenu->close();
+            if(!upper)return;
+        }
         if(upper) {
             if(selecting())returnToWrite();
             else {v->setFocus();fire("tool.lasso");}
@@ -297,9 +351,30 @@ public:
         if(internal)return false;
         const auto type=e->type();
         if(type==QEvent::Hide || type==QEvent::WindowDeactivate){
-            down=tracking=otherClick=consumeUp=false;if(type==QEvent::Hide)receiving=false;
+            down=tracking=otherClick=consumeUp=touching=false;later=0;
+            if(type==QEvent::Hide && receiving){   // the prompt would promise a tap that now just writes
+                receiving=false;
+                if(auto *l=win()->findChild<QLabel*>("PenDotMessage",Qt::FindDirectChildrenOnly))l->hide();
+            }
         }
-        if(!selecting())return false;
+        if(type==QEvent::TabletPress||type==QEvent::MouseButtonPress)
+            touching=static_cast<QSinglePointEvent*>(e)->button()==Qt::LeftButton;
+        else if(type==QEvent::TabletRelease||type==QEvent::MouseButtonRelease||
+                (type==QEvent::TabletMove && static_cast<QTabletEvent*>(e)->buttons()==Qt::NoButton)){
+            touching=false;
+            if(later)QTimer::singleShot(60,this,[this,upper=later==2]{if(v->isVisible() && win()->isActiveWindow())side(upper);});
+            later=0;
+        }
+        // Copied in the other pane: the next tap here places it.
+        if(!receiving && !consumeUp && waiting && waiting!=this && waiting->receiving && waiting->win()==win() &&
+           (type==QEvent::MouseButtonPress||type==QEvent::TabletPress)){
+            const auto *s=static_cast<QSinglePointEvent*>(e);
+            if(s->button()==Qt::LeftButton && !v->childAt(s->position().toPoint()) &&
+               !(type==QEvent::MouseButtonPress && static_cast<QMouseEvent*>(e)->source()!=Qt::MouseEventNotSynthesized)){
+                waiting->receiving=false;waiting=this;receiving=true;
+            }
+        }
+        if(!selecting() && !receiving && !consumeUp)return false;
         if(type==QEvent::KeyPress && static_cast<QKeyEvent*>(e)->key()==Qt::Key_Escape && receiving){
             receiving=false;toast(win(),QStringLiteral("已取消点放"));e->accept();return true;
         }
@@ -329,9 +404,11 @@ public:
             if(release){
                 consumeUp=false;down=false;receiving=false;
                 QTimer::singleShot(0,this,[this,p]{
-                    if(!selecting())return;
                     if(put(p.toPoint()))toast(win(),QStringLiteral("已粘贴 · 拖动调整位置"));
-                    else toast(win(),QStringLiteral("没有放下，请在纸面内重试"));
+                    else if(outside){
+                        receiving=true;waiting=this;
+                        toast(win(),QStringLiteral("这里在纸外，请点在纸面内 · Esc 取消"),2800);
+                    }else toast(win(),QStringLiteral("没有放下，请在纸面内重试"));
                 });
             }
             e->accept();return true;

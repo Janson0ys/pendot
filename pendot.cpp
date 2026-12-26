@@ -249,10 +249,7 @@ class GrabLayer final : public QWidget {
             QImage crop=frozen.copy(qRound(box.x()*dx),qRound(box.y()*dy),
                                     qRound(box.width()*dx),qRound(box.height()*dy)).toImage();
             crop.setDevicePixelRatio(1);
-            QTimer::singleShot(30,dest,[dest,crop]{
-                if(dest && dest->isVisible() && dest->window()==QApplication::activeWindow())
-                    new GrabLayer(dest,crop);
-            });
+            place(dest,crop,20);
         } else {
             const auto image=clip;
             QTimer::singleShot(30,dest,[dest,image,point]{
@@ -261,12 +258,26 @@ class GrabLayer final : public QWidget {
             });
         }
     }
+    // Wait until Windows has handed the focus back, instead of dropping the picture.
+    static void place(QPointer<QWidget> dest,const QImage &crop,int tries) {
+        QTimer::singleShot(30,dest,[dest,crop,tries]{
+            if(!dest || !dest->isVisible())return;
+            if(dest->window()==QApplication::activeWindow())new GrabLayer(dest,crop);
+            else if(tries>0)place(dest,crop,tries-1);
+            else hint(QStringLiteral("截图没有放下，请回到笔记再按第 1 键"));
+        });
+    }
     void track(QPoint p,int phase,bool right) {
         if (finished) return;
         if (right) {done(false);return;}
         if (phase==1) {start=p;dragging=true;}
         if(!placing || !dragging)here=p;
-        if(phase==2 && dragging){dragging=false;done(true);return;}
+        if(phase==2 && dragging){
+            dragging=false;
+            const QRect box=QRect(start,here).normalized();
+            // A tap or a slip of the pen is no selection: stay, so the drag can be made again.
+            if(placing || (box.width()>=10 && box.height()>=10)){done(true);return;}
+        }
         update();
     }
 public:
@@ -340,6 +351,7 @@ protected:
 };
 
 static void toast(QWidget *,const QString &,int);
+static QWidget *activePaper(QWidget *);
 class Board {
     QElapsedTimer last;
     QPointer<QWidget> savedColor,lastSheet;
@@ -394,17 +406,10 @@ public:
         }
         e->accept();
         if(e->type()==QEvent::ShortcutOverride || key->isAutoRepeat())return true;
-        QWidget *view=nullptr;
-        int count=0;
-        for(auto *w:win->findChildren<QWidget*>()) {
-            if(!w->inherits("DocumentViewport") || !w->isVisible())continue;
-            ++count;
-            if(!view || w->hasFocus())view=w;
-        }
+        QWidget *view=activePaper(win);   // in a split window: the pane with the blue line
         if(!view)return true;
         if(n!=5)last.invalidate();
         if(n==1){
-            if(count>1 && !view->hasFocus()){hint(QStringLiteral("请先点选要放截图的笔记"));return true;}
             new GrabLayer(view);
         } else if(n==4){
             auto *paged=action(win,"navigation.next_page");
@@ -424,12 +429,14 @@ class Watcher final : public QObject {
 public:
     Watcher() { QCoreApplication::instance()->installEventFilter(this); }
     bool eventFilter(QObject *obj,QEvent *e) override {
-        if (handleSideKey(obj,e)||board.handle(obj,e))return true;
+        if (TabDrag::filter(e)||handleSideKey(obj,e)||board.handle(obj,e))return true;
         if(e->type()==QEvent::Show && obj->isWidgetType() && obj->inherits("MainWindow")) {
             auto *w=static_cast<QWidget*>(obj);
             if(!w->findChild<QObject*>("PenDotWindowMemory",Qt::FindDirectChildrenOnly))new WindowMemory(w);
             installSwitch(w);
         }
+        if(e->type()==QEvent::Show && obj->inherits("TabBar") && !obj->findChild<QObject*>("PenDotTabDrag",Qt::FindDirectChildrenOnly))
+            if(auto *bar=qobject_cast<QTabBar*>(obj))new TabDrag(bar);
         if (e->type()==QEvent::Polish || e->type()==QEvent::Show) {
             if (obj->isWidgetType() && obj->inherits("DocumentViewport")) {
                 auto *v=static_cast<QWidget*>(obj);

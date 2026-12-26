@@ -1,0 +1,153 @@
+import sys,os,re
+Q=os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0,Q)
+from chk import *
+PLUG=os.environ.get('PLUG',os.path.join(os.path.dirname(Q),'plugins'));S={};B="fire zoom.fit_width\nwait 250\n"
+def sc(n,script,check,base=B,**k):
+    if "F7" in script or "clip " in script: script="lock\n"+script+"unlock\n"
+    S[n]=dict(script=base+script,check=check,plug=PLUG,**k)
+def btn(s): m=re.search(r'btn\[([^\]]*)\]',s);return m.group(1).split(' (')[0] if m else ''
+def pc(s): m=re.search(r'pen=(\S+)',s);return m.group(1) if m else ''
+def toast(s): m=re.search(r'toast=(.*?) tabs\[',s);return m.group(1) if m else ''
+def sel(s): return 'obj=1' in s
+def ex(cond,msg): return [] if cond else [msg]
+def imgs(r,tag='end',book='QaA',page=0): return [q for q in pages(r,tag,book)[page]['obj'] if not(near(q['x'],95) and near(q['y'],70))]
+def inks(r,tag='end',book='QaA',page=0): return [q for q in pages(r,tag,book)[page]['ink'] if not(near(q['x0'],310) and (near(q['y0'],96) or near(q['y0'],166)))]
+def img(x,y,page=0,book='QaA',tag='end'):   # top-left
+    def c(r,o): q=imgs(r,tag,book,page);return noerr(o)+ex(len(q)==1 and near(q[0]['x'],x,4) and near(q[0]['y'],y,4),f'image {[(round(a["x"]),round(a["y"])) for a in q]} want {(x,y)}')
+    return c
+def ink(x,y,n=1,page=0,book='QaA',tag='end'):   # centre
+    def c(r,o):
+        q=inks(r,tag,book,page);
+        if len(q)!=n: return noerr(o)+[f'{len(q)} new strokes want {n}']
+        cx=(min(a['x0'] for a in q)+max(a['x1'] for a in q))/2;cy=(min(a['y0'] for a in q)+max(a['y1'] for a in q))/2
+        return noerr(o)+ex(near(cx,x,4) and near(cy,y,4),f'ink centre {cx:.0f},{cy:.0f} want {x},{y}')
+    return c
+def shot(x,y,page=0,book='QaA'):   # centre
+    def c(r,o): q=imgs(r,'end',book,page);return noerr(o)+ex(len(q)==1 and near(q[0]['cx'],x,4) and near(q[0]['cy'],y,4),f'shot {[(round(a["cx"]),round(a["cy"])) for a in q]} want {(x,y)}')+ex(btn(states(o)[-1])=='Pen Tool','tool '+btn(states(o)[-1]))
+    return c
+def seq(f,want): return lambda r,o:noerr(o)+ex([f(x) for x in states(o)]==want,f'got {[f(x) for x in states(o)]}')
+def both(*cs): return lambda r,o:sum([c(r,o) for c in cs],[])
+IMG="key F6 cs\npenrect 85 60 165 70\nwait 200\n";INK="key F6 cs\npenrect 290 70 200 90\nwait 200\n"
+COPY="key F5 cs\nmenuclick copy\nwait 120\n";CUT="key F5 cs\nmenuclick cut\nwait 120\n";END="wait 250\nstate\nsnap end\n";FIT="fire zoom.fit\nwait 250\n"
+CROP="key F7 cs\nwait 150\npen s:.3,.2 s:.4,.3\nwait 250\n";two=dict(books=('QaA','QaB'))
+W="wait 600\nstate\n";K="key F9 cs\n"
+# key 5
+sc('k5-colors',K+W+K+W+K+K+W+K+W+K+W+K+K+W+K+W,seq(lambda s:(btn(s).split()[0],pc(s)),[('Pen','#ff0000'),('Pen','#000000'),('Marker','#000000'),('Pen','#000000'),('Pen','#ff0000'),('Marker','#ff0000'),('Pen','#ff0000')]))
+sc('k5-hold',K+K.replace('cs','cs auto')*3+W,seq(pc,['#ff0000']))
+sc('k5-write',K+"pen d:400,300 d:450,320\n"+K+W,seq(lambda s:(btn(s).split()[0],pc(s)),[('Pen','#000000')]))
+# key 1
+sc('k1-pen',CROP+"pen d:400,250\n"+END,shot(400,250)); sc('k1-mouse',CROP.replace('pen','mouse')+"mouse d:400,250\n"+END,shot(400,250))
+sc('k1-half',"win 1281 30 1277 1361\nfire zoom.fit_width\nwait 300\n"+CROP+"pen d:400,250\n"+END,shot(400,250))
+sc('k1-fit',FIT+CROP+"pen d:400,700\n"+END,shot(400,700)); sc('k1-lasso',"key F6 cs\npen d:150,95\nwait 200\n"+CROP+"pen d:400,250\n"+END,shot(400,250))
+sc('k1-marker',"fire tool.marker\n"+CROP+"pen d:400,250\n"+END,shot(400,250)); sc('k1-big',FIT+"key F7 cs\nwait 150\npen s:.02,.02 s:.98,.98\nwait 300\npen d:400,560\n"+END,shot(400,560))
+sc('k1-page2',"page 1\n"+CROP+"pen d:400,1343\n"+END,shot(400,200,1))
+sc('k1-slip',"key F7 cs\nwait 150\npen s:.3,.2\nwait 150\nstate\npen s:.3,.2 s:.4,.3\nwait 250\npen d:400,250\n"+END,both(shot(400,250),lambda r,o:ex('PenDotCrop' in states(o)[0],'a tap ended the crop')))
+sc('k1-cancel',"key F7 cs\nwait 150\nkey F7 cs\nstate\nkey F7 cs\nwait 150\nkey Escape\nstate\nkey F7 cs\nwait 150\npenright s:.3,.3\nwait 100\nstate\nsnap end\n",both(seq(lambda s:'GrabLayer' in s,[False]*3),lambda r,o:ex(not imgs(r),'image')))
+sc('k1-undo',CROP+"pen d:400,250\nwait 300\nsnap mid\nkey Z c\nwait 200\nsnap end\n",lambda r,o:noerr(o)+ex(len(imgs(r,'mid'))==1 and not imgs(r),'undo'))
+sc('k1-text',"lineedit\nkey F7 cs\nstate\nkey F9 cs\nkey F6 cs\nstate\nlineeditoff\n",seq(lambda s:('GrabLayer' in s,btn(s),pc(s)),[(False,'Pen Tool','#000000')]*2))
+# key 4
+def pg(n,at): return lambda r,o:noerr(o)+ex(len(pages(r,'end'))==n and [i for i,q in enumerate(pages(r,'end')) if not q['ink'] and not q['obj']]==at,str([(len(q['obj']),len(q['ink'])) for q in pages(r,'end')]))
+sc('k4-one',"key F8 cs\n"+END,pg(4,[1])); sc('k4-last',"page 2\nkey F8 cs\n"+END,pg(4,[3])); sc('k4-hold',"key F8 cs\nkey F8 cs auto\nkey F8 cs auto\n"+END,pg(4,[1])); sc('k4-lasso',INK+"key F8 cs\n"+END,pg(4,[1]))
+sc('k4-canvas',"fire file.new_edgeless\nwait 900\nkey F8 cs\nstate\n",lambda r,o:noerr(o)+ex('请打开分页笔记' in o,'no hint'))
+# selection
+sc('img-copy',IMG+COPY+"pen d:400,300\n"+END,img(400,300)); sc('img-tap',"key F6 cs\npen d:150,95\nwait 200\n"+COPY+"pen d:400,300\n"+END,img(400,300))
+sc('img-mouse',IMG.replace('penrect','rect')+"right d:167,95\nwait 100\nmenuclick copy\nwait 100\nmouse d:400,300\n"+END,img(400,300))
+sc('ink-copy',INK+COPY+"pen d:400,300\n"+END,ink(400,300)); sc('ink-copy2',"key F6 cs\npenrect 290 80 200 145\nwait 200\n"+COPY+"pen d:400,350\n"+END,ink(400,350,2))
+U="key Z c\nwait 150\nkey Z c\nwait 150\nsnap undo\n"
+sc('img-cut',IMG+CUT+"pen d:400,300\n"+END+U,both(img(400,300),lambda r,o:ex(len(pages(r,'end')[0]['obj'])==1 and not imgs(r,'undo') and len(pages(r,'undo')[0]['obj'])==1,'undo')))
+sc('ink-cut',INK+CUT+"pen d:400,300\n"+END+U,both(ink(400,300),lambda r,o:ex(len(pages(r,'end')[0]['ink'])==2 and not inks(r,'undo') and len(pages(r,'undo')[0]['ink'])==2,'undo')))
+sc('cut-esc',IMG+CUT+"key Escape\npen d:400,300\nwait 200\nkey Z c\nwait 200\nsnap end\n",lambda r,o:noerr(o)+ex(len(pages(r,'end')[0]['obj'])==1 and not imgs(r),'cancel'))
+sc('again',IMG+COPY+"pen d:400,300\nwait 250\nkey F5 cs\nmenuclick paste\nwait 100\npen d:600,350\n"+END,lambda r,o:noerr(o)+ex(sorted((round(q['x']),round(q['y'])) for q in imgs(r))==[(400,300),(600,350)],str(imgs(r))))
+sc('stale-clip',IMG+"clip 70 50 yellow\n"+COPY+"clip 90 60 green\npen d:400,300\n"+END,both(img(400,300),lambda r,o:ex(near(imgs(r)[0]['w'],144),'wrong picture')))
+sc('img-drag',IMG+"pen d:167,94 d:300,300\nwait 200\nsnap end\nkey Z c\nwait 200\nsnap undo\n",lambda r,o:noerr(o)+ex(len(imgs(r))==1 and near(imgs(r)[0]['cx'],300) and not imgs(r,'undo'),'drag '+str(imgs(r))))
+sc('ink-drag',INK+"pen d:390,120 d:390,300\nwait 200\nkey F6 cs\nwait 150\nsnap end\nkey Z c\nwait 200\nsnap undo\n",both(ink(390,300),lambda r,o:ex(not inks(r,'undo'),'undo')))
+sc('img-del',IMG+"key F5 cs\nmenuclick delete\nwait 120\nsnap end\nkey Z c\nwait 200\nsnap undo\n",lambda r,o:noerr(o)+ex(not pages(r,'end')[0]['obj'] and len(pages(r,'undo')[0]['obj'])==1,'delete'))
+MIX="key F6 cs\npenrect 80 50 410 120\nwait 250\n"
+sc('mixed',MIX+"key F5 cs\nmenuclick image\nwait 250\nstate\n"+COPY+"pen d:400,300\n"+END,img(400,300))
+sc('mixed-drag',MIX+"pen d:390,120 d:390,260\nwait 300\nkey F5 cs\nmenuclick image\nwait 300\nstate\n",seq(sel,[True]))
+sc('mixed-zoom',MIX+FIT+"key F5 cs\nmenuclick image\nwait 300\nstate\n",seq(sel,[True]))
+sc('mixed-newloop',MIX+"penrect 290 150 200 90\nwait 250\nkey F5 cs\nmenuclick image\nwait 300\nstate\n",seq(sel,[False]))
+sc('off',"include 0\nkey F6 cs\npen d:150,95\nwait 200\nstate\npenrect 85 60 165 70\nwait 200\nstate\n",seq(lambda s:(btn(s),sel(s)),[('Lasso Selection Tool',False)]*2))
+sc('back',"fire tool.marker\nkey F6 cs\nkey F6 cs\nstate\nkey F5 cs\nstate\nkey F5 cs\nstate\nkey F5 cs\nkey F6 cs\nstate\nkey F6 cs\nstate\n",seq(lambda s:btn(s).split()[0],['Marker','Eraser','Marker','Lasso','Marker']))
+sc('menu-keys',"key F6 cs\nkey F5 cs\nstate\nkey F5 cs\nstate\nkey F5 cs\nstate\nkey F6 cs\nstate\n",seq(lambda s:('popup=' in s,btn(s).split()[0]),[(True,'Lasso'),(False,'Lasso'),(True,'Lasso'),(False,'Pen')]))
+# where it lands
+OUT=lambda n:lambda r,o:ex('纸外' in o,'no message')
+sc('off-img',FIT+IMG+COPY+"pen f:.03,.5\nwait 250\nstate\nsnap mid\npen d:400,300\n"+END,both(img(400,300),OUT(1),lambda r,o:ex(not imgs(r,'mid'),'landed at '+str([(q['x'],q['y']) for q in imgs(r,'mid')]))))
+sc('off-ink',FIT+INK+COPY+"pen f:.03,.5\nwait 250\nstate\nsnap mid\npen d:400,300\n"+END,both(ink(400,300),OUT(1),lambda r,o:ex(not inks(r,'mid'),'landed at '+str([(q['x0'],q['y0']) for q in inks(r,'mid')]))))
+sc('off-draw',FIT+IMG+COPY+"pen f:.03,.5\nwait 250\nkey F6 cs\npen d:400,500 d:450,520\nwait 150\nsnap end\nhover d:300,300\nstate\n",lambda r,o:noerr(o)+ex(not imgs(r) and len(inks(r))==1 and 'cur=24' in states(o)[-1],'after cancel '+states(o)[-1][:200]))
+P2="page 1\nfire zoom.fit\nwait 200\n";SEL0="page 0\nkey F6 cs\npen d:150,95\nwait 200\n"
+for y in (1124,1128): sc(f'gap-{y}',SEL0+COPY+P2+f"pen d:300,{y}\n"+END,lambda r,o:noerr(o)+ex(len(imgs(r))==1 and imgs(r)[0]['y']>1050,'page1 '+str([(q['x'],q['y']) for q in imgs(r)])+' page2 '+str([(q['x'],q['y']) for q in imgs(r,page=1)])))
+sc('gap-1133',SEL0+COPY+P2+"pen d:300,1133\n"+END,lambda r,o:noerr(o)+OUT(1)(r,o)+ex(not imgs(r) and not imgs(r,page=1),'landed'))
+sc('gap-1140',SEL0+COPY+P2+"pen d:300,1140\n"+END,img(300,5,1))
+sc('page2-img',IMG+COPY+"page 1\npen d:300,1333\n"+END,img(300,190,1)); sc('page2-ink',INK+COPY+"page 1\npen d:300,1333\n"+END,ink(300,190,1,1))
+sc('edge-img',IMG+COPY+"pen d:780,350\n"+END,img(650,350)); sc('low-zoom',FIT+"fire zoom.out\nfire zoom.out\nfire zoom.out\nwait 200\n"+IMG+COPY+"pen d:400,300\n"+END,img(400,300))
+sc('canvas',"fire file.new_edgeless\nwait 900\n"+CROP+"pen f:.5,.5\nwait 300\nkey F6 cs\npen f:.5,.5\nwait 200\nstate\n"+COPY+"pen f:.3,.3\nwait 300\nstate\n",both(seq(sel,[True,True]),lambda r,o:ex('已粘贴' in states(o)[-1],'toast')))
+# two notebooks
+SP="open QaB.snb\nwait 500\nsplit QaB\nfire view.focus_left_pane\nwait 100\nview 0\n"
+sc('tab-img',IMG+COPY+"open QaB.snb\nwait 500\nfire zoom.fit_width\nwait 250\nkey F6 cs\nkey F5 cs\nmenuclick paste\nwait 100\npen d:400,300\n"+END,img(400,300,0,'QaB'),**two)
+sc('split-img',SP+IMG+COPY+"view 1\npen d:300,300\n"+END,both(img(300,300,0,'QaB'),lambda r,o:ex(not imgs(r),'left changed')),**two)
+sc('split-ink',SP+INK+COPY+"view 1\npen d:300,300\n"+END,both(ink(300,300,1,0,'QaB'),lambda r,o:ex(not inks(r),'left changed')),**two)
+sc('split-back',"open QaB.snb\nwait 500\nsplit QaB\nwait 100\nview 1\n"+IMG+COPY+"view 0\nmouse d:300,300\n"+END,img(300,300,0,'QaA'),**two)
+sc('split-same',SP+IMG+COPY+"pen d:300,300\n"+END,img(300,300),**two)
+sc('split-cancel',SP+IMG+COPY+"key F6 cs\nview 1\nfire view.focus_right_pane\nfire tool.pen\npen d:300,300 d:340,320\nwait 200\nsnap end\n",lambda r,o:noerr(o)+ex(not imgs(r,'end','QaB') and len(inks(r,'end','QaB'))==1,'right pane '+str(pages(r,'end','QaB')[0])[:300]),**two)
+sc('split-shot',"open QaB.snb\nwait 500\nsplit QaB\nwait 100\nview 1\n"+CROP+"pen d:300,400\n"+END,shot(300,400,0,'QaB'),**two)
+sc('split-key4',SP+"fire view.focus_right_pane\nkey F8 cs\n"+END,lambda r,o:noerr(o)+ex(len(pages(r,'end','QaB'))==4 and len(pages(r,'end'))==3,'pages'),**two)
+# window, language
+sc('zh',K+W+K+K+W+"key F6 cs\nstate\n",both(seq(lambda s:re.search(r'\((.)\)\]',s).group(1),['B','M','L']),lambda r,o:ex('include=1' in o and '包含图片' in '包含图片','switch')),reg={'useSystemLanguage':'false','languageOverride':'zh'})
+sc('win-geo',"wait 300\nstate\nmin\nwait 300\nnormal\nwait 500\nstate\n",seq(lambda s:re.search(r'win=(.*)$',s).group(1),['1281,0 1277x1361']*2),base='',prefs='[window]\nmaximized=false\nfull=false\nclient=@Rect(1281 30 1277 1361)\n')
+sc('win-gone',"wait 300\nstate\n",lambda r,o:noerr(o)+ex('win=5281' not in o,'off screen'),base='',prefs='[window]\nmaximized=false\nfull=false\nclient=@Rect(5281 30 1277 1361)\n')
+# drag a tab to split. Slots for the 2278 px wide test window
+O2="open QaB.snb\nwait 500\n";O3=O2+"open QaC.snb\nwait 500\n";three=dict(books=('QaA','QaB','QaC'))
+# cells of the layout bar: L/R half, big and small; 2 = one note on screen, 3 = already split
+L2,R2,BL2,SR2,SL2,BR2=[f'W:{x},180' for x in (961,1025,1115,1182,1238,1305)]
+L3,R3,BL3,SR3,SL3,BR3,ALL=[f'W:{x},180' for x in (889,953,1043,1110,1166,1233,1354)]
+def dg(tab,to,kind='pen'): return f"{kind} t:{tab} {to}\nwait 450\nstate\n"
+def tb(s): return ' '.join(re.findall(r'tabs\[([^\]]*)\]',s))+(' '+m.group(1) if (m:=re.search(r' active=([LR])\b',s)) else '')
+def tabs(*want): return both(seq(tb,list(want)),lambda r,o:ex(' drop ' not in states(o)[-1],'overlay left behind'))
+sc('drag-left',O2+dg('QaB',L2),tabs('*QaB *QaA L'),**two); sc('drag-right',O2+dg('QaB',R2),tabs('*QaA *QaB R'),**two)
+sc('drag-back-left',O2+dg('QaA',L2),tabs('*QaA *QaB L'),**two); sc('drag-back-right',O2+dg('QaA',R2),tabs('*QaB *QaA R'),**two)
+sc('drag-mouse',O2+dg('QaB',L2,'mouse'),tabs('*QaB *QaA L'),**two); sc('drag-ink-only',"penmouse 0\n"+O2+dg('QaB',L2),tabs('*QaB *QaA L'),**two)
+sc('drag-edge-l',O2+dg('QaB','w:.04,.6'),tabs('*QaB *QaA L'),**two); sc('drag-edge-r',O2+dg('QaB','w:.97,.6'),tabs('*QaA *QaB R'),**two)
+sc('drag-up-l',O2+dg('QaB','W:500,15'),tabs('*QaB *QaA L'),**two); sc('drag-up-r',O2+dg('QaA','W:1900,-15'),tabs('*QaB *QaA R'),**two)
+sc('drag-middle',O2+dg('QaB','w:.5,.6'),tabs('QaA|*QaB'),**two); sc('drag-return',O2+f"pen t:QaB {L2} t:QaB\nwait 400\nstate\n",tabs('QaA|*QaB'),**two)
+sc('drag-esc',O2+f"pendown t:QaB\npendrag {L2}\nstate\nkey Escape\nstate\npenup {L2}\nwait 400\nstate\n",both(seq(tb,['QaA|*QaB']*3),lambda r,o:ex([' drop ' in s for s in states(o)]==[True,False,False],'overlay')),**two)
+sc('drag-tap',O2+"pen t:QaA\nwait 300\nstate\npen t:QaB W:1595,64\nwait 300\nstate\n",tabs('*QaA|QaB','QaA|*QaB'),**two)
+sc('drag-swap',O2+dg('QaB',R2)+dg('QaA',R3)+dg('QaA',L3)+dg('QaA',L3),tabs('*QaA *QaB R','*QaB *QaA R','*QaA *QaB L','*QaA *QaB L'),**two)
+def wd(s): return [(round(int(w)/2278,2),round(float(p))) for w,p in re.findall(r'v\d\*?\(tool=\d* uni=\d (\d+)x\d+ pan=(\S+?),',s)]   # share of the window, left margin
+def widths(*want): return lambda r,o:ex([[a for a,b in wd(s)] for s in states(o)]==[list(w) for w in want] and all(b==-16 or b==-17 for s in states(o) for a,b in wd(s)),'widths '+str([wd(s) for s in states(o)]))
+sc('drag-ratio',O3+dg('QaC',L2)+"ratio .35\nwait 200\n"+dg('QaA','w:.8,.6'),both(tabs('QaA|*QaC *QaB L','*QaC QaB|*QaA R'),lambda r,o:ex([a for a,b in wd(states(o)[-1])]==[.35,.65],str(wd(states(o)[-1])))),**three)
+sc('drag-big-left',O2+dg('QaB',BL2),both(tabs('*QaB *QaA L'),widths((.67,.33))),**two); sc('drag-big-right',O2+dg('QaB',BR2),both(tabs('*QaA *QaB R'),widths((.33,.67))),**two)
+sc('drag-small-left',O2+dg('QaB',SL2),both(tabs('*QaB *QaA L'),widths((.33,.67))),**two); sc('drag-small-right',O2+dg('QaB',SR2),both(tabs('*QaA *QaB R'),widths((.67,.33))),**two)
+sc('drag-resize',O2+dg('QaB',L2)+dg('QaB',BL3)+dg('QaB',SL3)+dg('QaA',R3)+dg('QaA',BL3),both(tabs('*QaB *QaA L','*QaB *QaA L','*QaB *QaA L','*QaB *QaA R','*QaA *QaB L'),widths((.5,.5),(.67,.33),(.33,.67),(.5,.5),(.67,.33))),**two)
+for n,t,to,w in (('back-over','QaB','w:.8,.6','*QaB|QaA'),('back-over-r','QaA','w:.2,.6','QaB|*QaA'),('back-strip','QaB','W:1900,60','*QaB|QaA'),('back-title','QaA','W:400,15','QaB|*QaA'),('back-own','QaB','w:.2,.6','*QaB *QaA L'),('back-near','QaA','W:1120,400','*QaB *QaA R')):
+    sc('drag-'+n,O2+dg('QaB',L2)+dg(t,to),tabs('*QaB *QaA L',w),**two)
+sc('drag-back-mouse',O2+dg('QaB',L2,'mouse')+dg('QaB','w:.8,.6','mouse')+dg('QaB',R2,'mouse')+dg('QaB','w:.2,.6','mouse'),tabs('*QaB *QaA L','*QaB|QaA','*QaA *QaB R','QaA|*QaB'),**two)
+sc('drag-back-three',O3+dg('QaC',L2)+dg('QaB','w:.2,.6')+dg('QaC',R2),tabs('QaA|*QaC *QaB L','QaA|QaC|*QaB','QaA|*QaB *QaC R'),**three)
+sc('drag-back-write',O2+"fire zoom.fit_width\nwait 200\n"+dg('QaB',BL2)+"view 0\npen d:300,400 d:340,410\nwait 200\n"+dg('QaB','w:.9,.6')+"view 0\npen d:300,300 d:340,310\nwait 200\nsnap end\nstate\n",lambda r,o:noerr(o)+ex([round(q['y0'],-1) for q in inks(r,'end','QaB')]==[400,300] and not inks(r,'end','QaA'),'ink '+str(inks(r,'end','QaB'))[:300]),**two)
+sc('drag-merge',O2+dg('QaB',L2)+dg('QaB',ALL)+dg('QaA',R2),tabs('*QaB *QaA L','*QaB|QaA','*QaB *QaA R'),**two)
+sc('drag-three',O3+dg('QaC',L2),tabs('QaA|*QaC *QaB L'),**three); sc('drag-three-back',O3+dg('QaA',L2),tabs('*QaA|QaB *QaC L'),**three)
+sc('drag-three-right',O3+dg('QaA',R2),tabs('QaB|*QaC *QaA R'),**three)
+sc('drag-three-move',O3+dg('QaC',L2)+dg('QaA',R3)+dg('QaC',R3),tabs('QaA|*QaC *QaB L','*QaC QaB|*QaA R','*QaA QaB|*QaC R'),**three)
+sc('drag-three-swap',O3+dg('QaC',L2)+dg('QaB',L3),tabs('QaA|*QaC *QaB L','QaA|*QaB *QaC L'),**three)
+sc('drag-hold',O2+"pendown t:QaB\nwait 700\nstate\npenup t:QaB\nwait 200\nstate\nmenuclose\nstate\n",lambda r,o:noerr(o)+ex([(' drop ' in s,'popup=' in s) for s in states(o)]==[(True,False),(False,True),(False,False)],'hold '+str([(' drop ' in s,'popup=' in s) for s in states(o)])),**two)
+sc('drag-hold-move',O2+f"pendown t:QaB\nwait 700\npendrag {L2}\npenup {L2}\nwait 450\nstate\n",tabs('*QaB *QaA L'),**two)
+sc('drag-one',"click QaA\nwait 200\npen t:QaA W:1072,180\nwait 300\nstate\n",both(tabs('*QaA'),lambda r,o:ex('再打开一本' in o,'no hint')))
+sc('drag-close-button',O2+f"pen W:1125,60 {L2}\nwait 300\nstate\n",tabs('QaA|*QaB'),**two)
+sc('drag-close-mouse',O2+f"mouse W:1125,60 {L2}\nwait 300\nstate\n",tabs('QaA|*QaB'),**two); sc('drag-close-click',O2+"pen W:1125,60\nwait 500\nstate\n",tabs('*QaB'),**two)
+sc('drag-right-button',O2+f"right t:QaB {L2}\nwait 300\nmenuclose\nstate\n",tabs('QaA|*QaB'),**two)
+sc('drag-write',O2+"fire zoom.fit_width\nwait 200\npen d:400,300 d:440,310\nwait 200\n"+dg('QaB',L2)+"view 0\npen d:500,400 d:540,410\nview 1\npen d:300,500 d:340,510\nwait 200\nsnap end\nfire view.focus_left_pane\nsnap end2\n",lambda r,o:noerr(o)+ex([round(q['x0'],-1) for q in inks(r,'end2','QaB')]==[400,500] and [round(q['x0'],-1) for q in inks(r,'end2')]==[300],'ink B '+str(inks(r,'end2','QaB'))[:300]+' A '+str(inks(r,'end2'))[:300]),**two)
+sc('drag-shot',O2+dg('QaB',L2)+"view 0\n"+CROP+"pen d:300,400\n"+END,shot(300,400,0,'QaB'),**two)
+sc('drag-copy',O2+dg('QaB',L2)+"view 0\n"+IMG+COPY+"view 1\npen d:300,300\nwait 250\nsnap mid\nfire view.focus_right_pane\n"+END,img(300,300,0,'QaA'),**two)
+sc('drag-lasso',O2+"key F6 cs\nwait 100\n"+dg('QaB',L2)+"view 0\nkey F6 cs\nwait 100\nstate\n",lambda r,o:noerr(o)+ex(btn(states(o)[-1])=='Pen Tool',btn(states(o)[-1])),**two)
+sc('drag-again',O2+dg('QaB',L2)+(dg('QaB',R3)+dg('QaB',L3))*4,tabs(*(['*QaB *QaA L']+['*QaA *QaB R','*QaB *QaA L']*4)),**two)
+sc('drag-fullscreen',O2+"fire view.fullscreen\nwait 500\n"+dg('QaB','w:.04,.6'),tabs('*QaB *QaA L'),**two)
+sc('drag-half-window',"win 1281 30 1277 1361\n"+O2+dg('QaB','w:.95,.5'),tabs('*QaA *QaB R'),**two)
+sc('drag-canvas',"fire file.new_edgeless\nwait 900\nstate\npen t:QaA w:.97,.5\nwait 450\nstate\n",lambda r,o:noerr(o)+ex(tb(states(o)[-1]).endswith('*QaA R'),tb(states(o)[-1])))
+# a side key pressed while writing waits for the end of the stroke; nothing is cut off
+for k,t in (('F5','Eraser'),('F6','Lasso')):
+    sc('mid-'+k,f"pendown d:300,300\npendrag d:330,310\npendrag d:360,320\nkey {k} cs\nstate\npendrag d:400,330\npendrag d:420,340\npenup d:420,340\nwait 200\nstate\nsnap end\n",both(seq(lambda s:btn(s).split()[0],['Pen',t]),lambda r,o:ex(len(inks(r))==1 and near(inks(r)[0]['x1'],420),'stroke '+str(inks(r)))))
+sc('mid-loop',"key F6 cs\npendown d:85,60\npendrag d:250,60\npendrag d:250,130\nkey F5 cs\npendrag d:85,130\npendrag d:85,64\npenup d:85,64\nwait 300\nstate\nmenuclose\n",lambda r,o:noerr(o)+ex('popup=PenDotEdit' in states(o)[-1] and sel(states(o)[-1]),'no menu'))
+sc('wait-close',O2+IMG+COPY+"fire file.close_tab\nwait 300\nstate\n",lambda r,o:noerr(o)+ex('点一下放' not in states(o)[-1],'stale prompt'),**two)
+sc('launcher',"fire navigation.launcher\nwait 900\nkey F7 cs\nkey F8 cs\nkey F9 cs\nkey F5 cs\nkey F6 cs\nwait 300\nshow\nwait 500\nstate\nkey F9 cs\nkey F6 cs\nstate\n",lambda r,o:noerr(o)+ex([btn(s).split()[0] for s in states(o)[-2:]]==['Pen','Lasso'],str(len(states(o)))))
+sc('close-left',O2+dg('QaB',R2)+"fire view.focus_left_pane\nfire file.close_tab\nwait 600\nstate\nkey F6 cs\nstate\n",lambda r,o:noerr(o)+ex([tb(s) for s in states(o)]==['*QaA *QaB R','*QaB','*QaB'] and btn(states(o)[-1]).startswith('Lasso'),str([tb(s) for s in states(o)])),**two)

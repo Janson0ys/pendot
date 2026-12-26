@@ -2,6 +2,36 @@
 #include <QTabBar>
 #include <QSplitter>
 
+static QString tabTitle(QTabBar *bar, int i) {
+    QString t=bar->tabText(i);
+    return t.startsWith("* ")?t.mid(2):t;
+}
+static QList<QTabBar*> tabBars(QWidget *w){   // left pane first
+    QList<QTabBar*> out;
+    for(auto *b:w->findChildren<QTabBar*>()){
+        if(!b->inherits("TabBar")||b->count()==0)continue;
+        auto *layout=b->parentWidget()->layout();
+        if(!layout || layout->indexOf(b)<0)continue;
+        if(layout->indexOf(b)==0)out.prepend(b);else out.append(b);
+    }
+    return out;
+}
+static QSplitter *paperSplitter(QWidget *w){
+    for(auto *v:w->findChildren<QWidget*>())
+        if(v->inherits("DocumentViewport") && v->parentWidget())
+            if(auto *s=qobject_cast<QSplitter*>(v->parentWidget()->parentWidget()))return s;
+    return nullptr;
+}
+static void setPaneRatio(QWidget *w,double ratio){
+    auto *s=paperSplitter(w);const auto bars=tabBars(w);
+    if(!s || s->count()!=2 || bars.size()!=2)return;
+    const int n=qMax(1,s->width()-s->handleWidth()),x=qRound(n*ratio);
+    s->setSizes({x,n-x});
+    if(auto *row=qobject_cast<QHBoxLayout*>(bars[0]->parentWidget()->layout())){
+        row->setStretch(0,x);row->setStretch(1,n-x);
+    }
+}
+
 // SpeedyNote restores a flat list of tabs. Rebuild the last pair only after
 // both titles are unique and open. Never open files from the plugin.
 class PaneMemory final : public QObject {
@@ -9,41 +39,20 @@ class PaneMemory final : public QObject {
     QWidget *w;
     QTimer settle;
     bool merged=false;
-    static QString title(QTabBar *bar, int i) {
-        QString t=bar->tabText(i);
-        return t.startsWith("* ")?t.mid(2):t;
-    }
     static int locate(QTabBar *bar,const QString &key){
         if(key.isEmpty())return -1;
         int slot=-1;
-        for(int i=0;i<bar->count();++i)if(title(bar,i)==key){
+        for(int i=0;i<bar->count();++i)if(tabTitle(bar,i)==key){
             if(slot>=0)return -1;
             slot=i;
         }
         return slot;
     }
-    QList<QTabBar*> panes()const{
-        QList<QTabBar*> out;
-        for(auto *b:w->findChildren<QTabBar*>()){
-            if(!b->inherits("TabBar")||b->count()==0)continue;
-            auto *layout=b->parentWidget()->layout();
-            if(!layout || layout->indexOf(b)<0)continue;
-            if(layout->indexOf(b)==0)out.prepend(b);else out.append(b);
-        }
-        return out;
-    }
-    QSplitter *divider()const{
-        for(auto *s:w->findChildren<QSplitter*>()){
-            if(s->count()==2 && qobject_cast<QStackedWidget*>(s->widget(0)) &&
-               qobject_cast<QStackedWidget*>(s->widget(1)))return s;
-        }
-        return nullptr;
-    }
     void remember(QTabBar *left,QTabBar *right){
         if(left->currentIndex()<0||right->currentIndex()<0)return;
-        auto *s=divider();if(!s)return;
+        auto *s=paperSplitter(w);if(!s||s->count()!=2)return;
         connect(s,&QSplitter::splitterMoved,this,&PaneMemory::queue,Qt::UniqueConnection);
-        const auto a=title(left,left->currentIndex()),b=title(right,right->currentIndex());
+        const auto a=tabTitle(left,left->currentIndex()),b=tabTitle(right,right->currentIndex());
         auto sizes=s->sizes();
         if(a.isEmpty()||b.isEmpty()||a==b||sizes[0]<=0||sizes[1]<=0)return;
         QSettings prefs(preferencesPath(),QSettings::IniFormat);
@@ -53,7 +62,7 @@ class PaneMemory final : public QObject {
     }
     void apply(){
         if(!w->isVisible()||w->isMinimized())return;
-        auto bars=panes();
+        auto bars=tabBars(w);
         if(bars.size()==2){
             merged=false;
             remember(bars[0],bars[1]);return;
@@ -72,13 +81,8 @@ class PaneMemory final : public QObject {
         const double ratio=qBound(.10,prefs.value("panes/ratio",.5).toDouble(),.90);
         bar->setCurrentIndex(li);
         if(!QMetaObject::invokeMethod(bar,"splitRequested",Qt::DirectConnection,Q_ARG(int,ri)))return;
-        if(auto *s=divider()){
-            auto n=qMax(1,s->width()-s->handleWidth());
-            auto x=qRound(n*ratio);
-            s->setSizes({x,n-x});
-            if(auto *row=qobject_cast<QHBoxLayout*>(bar->parentWidget()->layout())){
-                row->setStretch(0,x);row->setStretch(1,n-x);
-            }
+        if(tabBars(w).size()==2){
+            setPaneRatio(w,ratio);
             if(focusLeft)runAction(w,"view.focus_left_pane");
             toast(w,QStringLiteral("已恢复左右分屏"));
         }
@@ -101,12 +105,14 @@ public:
     bool eventFilter(QObject*,QEvent *e)override{
         if(e->type()==QEvent::Show || e->type()==QEvent::WindowActivate)queue();
         if(e->type()==QEvent::Close || e->type()==QEvent::Hide){
-            auto bars=panes();
+            auto bars=tabBars(w);
             if(bars.size()==2)remember(bars[0],bars[1]);
         }
         return false;
     }
 };
+
+#include "tabdrag.h"
 
 class WindowMemory final:public QObject {
     QWidget *w;
@@ -161,7 +167,7 @@ static void attachView(QWidget *v){
     if(!w->inherits("MainWindow"))return;
     installSwitch(w);
     Selection::of(v);
-
+    RecentNotes::shown(v);
 }
 static bool handleSideKey(QObject *obj,QEvent *e) {
     if(e->type()!=QEvent::KeyPress&&e->type()!=QEvent::ShortcutOverride)return false;
@@ -169,6 +175,13 @@ static bool handleSideKey(QObject *obj,QEvent *e) {
     if(k->modifiers()!=(Qt::ControlModifier|Qt::ShiftModifier) ||
        (k->key()!=Qt::Key_F5 && k->key()!=Qt::Key_F6))return false;
     auto *win=QApplication::activeWindow();
+    if(auto *menu=QApplication::activePopupWidget();menu && menu->objectName()=="PenDotEdit" && obj==menu){
+        auto *owner=menu->parentWidget();
+        auto *paper=owner?activePaper(owner->window()):nullptr;
+        e->accept();
+        if(paper && e->type()==QEvent::KeyPress && !k->isAutoRepeat())Selection::of(paper)->side(k->key()==Qt::Key_F6);
+        return true;
+    }
     if(!obj->isWidgetType()||static_cast<QWidget*>(obj)->window()!=win||
        QApplication::activeModalWidget()||QApplication::activePopupWidget()||editable())return false;
     auto *v=activePaper(win);if(!v)return false;
