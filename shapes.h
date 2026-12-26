@@ -139,22 +139,38 @@ inline Point farBarb(const Path &p,int tip){
     for(int i=tip+1;i<p.size();++i)if(squared(p[i]-p[tip])>squared(far))far=p[i]-p[tip];
     return far;
 }
-// A long, low wave can stay inside the straightness tolerance. Count
-// sustained changes of direction across the chord after averaging out jitter.
-inline bool undulates(const Path &p,int last){
-    const Point v=p[last]-p.first();
-    const double limit=5*len(v)*std::max(2.5,.032*len(v));
-    double sum=0,low=0,high=0;
-    int sign=0,swings=0;
-    for(int i=1;i<=last;++i){
-        sum+=cross(v,p[i]-p[std::max(0,i-5)]);
-        low=std::min(low,sum);high=std::max(high,sum);
-        if(sign<=0&&sum-low>limit){sign=1;high=sum;++swings;}
-        if(sign>=0&&high-sum>limit){sign=-1;low=sum;++swings;}
-    }
-    return swings>=3;
+// Measure against the actual endpoints, before resampling can hide a peak.
+inline bool straightRun(const Path &p){
+    const Point a=p.first(),v=p.last()-a;
+    const double chord=len(v),limit=chord*std::max(6.,.05*chord);
+    if(chord<=.05)return false;
+    for(Point q:p)if(std::abs(cross(v,q-a))>limit+1e-9)return false;
+    return true;
 }
-inline Result recogniseStraight(const Path &p){
+inline double rmsOffset(const Path &samples){
+    double sum=0;
+    for(Point q:samples){
+        const double d=segmentDistance(q,samples.first(),samples.last());
+        sum+=d*d;
+    }
+    return std::sqrt(sum/samples.size());
+}
+// Even very narrow barbs are distinct if the pen came back to the tip
+// between strokes on opposite sides of the shaft.
+inline bool twoBarbs(const Path &p,int tip,Point shaft,double reach){
+    double side=0;
+    bool returned=false;
+    for(int i=tip+1;i<p.size();++i){
+        const Point v=p[i]-p[tip];
+        if(side&&len(v)<.3*reach)returned=true;
+        if(len(v)<.5*reach)continue;
+        const double y=cross(shaft,v);
+        if(returned&&side*y<0)return true;
+        if(!returned)side=y;
+    }
+    return false;
+}
+inline Result straightArrow(const Path &p,bool narrow){
     const Point a=p.first();
     double far=0;
     for(Point b:p)far=std::max(far,len(b-a));
@@ -163,36 +179,34 @@ inline Result recogniseStraight(const Path &p){
     while(i+1<p.size()&&squared(p[i+1]-a)>=squared(p[i]-a))++i;
     const Point tip=p[i],v=tip-a;
     const double shaft=len(v);
-    double travel=0;
-    for(int j=1;j<=i;++j){
-        travel+=len(p[j]-p[j-1]);
-        if(std::abs(cross(p[j]-a,v))>shaft*std::max(4.,.07*shaft))return {};
-    }
-    if(travel>1.55*shaft||undulates(p,i))return {};
     const Point barb=farBarb(p,i);
     const double reach=len(barb);
-    if(reach<.06*shaft)return line(Kind::Line,a,tip);
-    if(reach>.35*shaft||-dot(barb,v)<std::cos(75*degree)*shaft*reach)return {};
+    if(reach<.06*shaft||reach>.35*shaft||-dot(barb,v)<std::cos(75*degree)*shaft*reach)return {};
+    // A few samples wandering at pen-up are not a barb.
+    if(narrow){
+        if(rmsOffset(p.mid(0,i+1))>.035*shaft)return {};
+        if(!twoBarbs(p,i,v,reach)&&
+           (std::abs(cross(barb,v))<.05*reach*shaft||lengthOf(p.mid(i))>1.15*len(p.last()-tip)))return {};
+    }
+    for(int j=1;j<=i;++j)
+        if(std::abs(cross(p[j]-a,v))>shaft*std::max(6.,.05*shaft))return {};
     return line(Kind::Arrow,a,tip);
 }
 
-// Kåsa's least-squares circle, in coordinates about the mean.
+// Fit the centre on the perpendicular bisector to keep both endpoints exact.
 inline Result arc(const Path &p,int last){
     const auto chord=len(p[last]-p.first());
     if(chord<=.05)return {};
-    Point m;
-    for(int i=0;i<=last;++i)m+=p[i];
-    m/=last+1;
-    double xx=0,xy=0,yy=0,xr=0,yr=0;
-    for(int i=0;i<=last;++i){
+    const Point m=(p.first()+p[last])/2,u=normal(p[last]-p.first())/chord;
+    double yy=0,yr=0;
+    for(int i=1;i<last;++i){
         const Point v=p[i]-m;
-        xx+=v.x()*v.x();xy+=v.x()*v.y();yy+=v.y()*v.y();
-        xr+=v.x()*squared(v);yr+=v.y()*squared(v);
+        const double y=dot(v,u);
+        yy+=y*y;yr+=y*(squared(v)-.25*chord*chord);
     }
-    const double det=xx*yy-xy*xy;
-    if(det<=1e-9*(xx+yy)*(xx+yy))return {};
-    const Point offset=Point(xr*yy-yr*xy,yr*xx-xr*xy)/(2*det),c=m+offset;
-    const double r=std::sqrt(squared(offset)+(xx+yy)/(last+1));
+    if(yy<=1e-9*chord*chord)return {};
+    const Point c=m+u*(yr/(2*yy));
+    const double r=len(p.first()-c);
     const double start=angle(p.first()-c);
     double total=0,forward=0,backward=0,a=start;
     for(int i=0;i<=last;++i){
@@ -206,8 +220,10 @@ inline Result arc(const Path &p,int last){
         }
     }
     const double sweep=a-start;
+    // The raw chord test already excluded lines. A sparsely sampled cap
+    // can lose some of its sagitta during resampling.
     if(total>.03*chord*(last+1)||std::min(forward,backward)>8*degree||
-       std::abs(sweep)>320*degree||std::tan(std::abs(sweep)/4)<.14)return {};
+       std::abs(sweep)>320*degree||std::tan(std::abs(sweep)/4)<.075)return {};
     Path arrow;
     if(last+1<p.size()){
         const Point barb=farBarb(p,last),way=normal(axis(a))*(sweep<0?-1:1);
@@ -222,7 +238,6 @@ inline Result arc(const Path &p,int last){
     return {arrow.isEmpty()?Kind::Arc:Kind::CurvedArrow,out,arrow,false};
 }
 inline Result openStroke(const Path &p){
-    if(auto found=recogniseStraight(p))return found;
     const int last=p.size()-1;
     for(int i=int(.55*p.size());i<last;++i){
         if(turn(p[i]-p[i-3],p[std::min(last,i+3)]-p[i])>=100*degree){
@@ -465,7 +480,7 @@ inline Result closedStroke(const Path &p,int end){
     return standing?fittedBox(Kind::Diamond,diagonal):fittedBox(Kind::Rectangle,tight);
 }
 
-// Schneider's cubic fit. Both children use the same tangent at a split.
+// Schneider's cubic fit, with a shared tangent at each knot.
 struct Cubic {
     Point a,b,c,d;
     Point at(double t)const{
@@ -499,35 +514,32 @@ inline Cubic controls(const Point *p,int n,const double *u,Point left,Point righ
     double l=0,r=0;
     if(det>1e-12){l=(x*yy-y*xy)/det;r=(y*xx-x*xy)/det;}
     if(std::min(l,r)<=1e-6*length||std::max(l,r)>length)l=r=len(d-a)/3;
+    // On a convex span keep the handles inside the triangle formed by
+    // the two tangents. Overshooting their intersection adds a false bend.
+    const Point v=d-a;
+    const double area=cross(left,right);
+    if(cross(v,left)*cross(v,right)>0&&std::abs(area)>1e-9){
+        l=std::min(l,cross(v,right)/area);
+        r=std::min(r,cross(v,left)/area);
+    }
     return {a,a+left*l,d+right*r,d};
 }
-inline void fit(Path &out,const Point *p,int n,Point left,Point right,double tolerance2,double *u,int depth=0){
+inline void fit(Path &out,const Point *p,int n,Point left,Point right,double *u){
     u[0]=0;
     for(int i=1;i<n;++i)u[i]=u[i-1]+len(p[i]-p[i-1]);
     const double length=u[n-1];
     if(length<=.05){append(out,p[n-1],true);return;}
     for(int i=1;i<n;++i)u[i]/=length;
-    int split=n/2;
-    for(int pass=0;;++pass){
-        const Cubic curve=controls(p,n,u,left,right,length);
-        double error=0;
-        for(int i=1;i<n-1;++i){
-            const double off=squared(curve.at(u[i])-p[i]);
-            if(off>error){error=off;split=i;}
-        }
-        if(error<=tolerance2){curve.sample(out);return;}
-        if(pass==4||error>16*tolerance2)break;
+    Cubic curve=controls(p,n,u,left,right,length);
+    for(int pass=0;pass<4;++pass){
         // Keep the parameters ordered during Newton refinement.
         for(int i=1;i<n-1;++i){
             const double t=curve.refine(p[i],u[i]);
             if(t>u[i-1]&&t<u[i+1])u[i]=t;
         }
+        curve=controls(p,n,u,left,right,length);
     }
-    if(depth>=12)split=n/2;
-    Point tangent=unit(p[split+1]-p[split-1]);
-    if(squared(tangent)==0)tangent=normal(unit(p[split]-p[split-1]));
-    fit(out,p,split+1,left,-tangent,tolerance2,u,depth+1);
-    fit(out,p+split,n-split,tangent,right,tolerance2,u,depth+1);
+    curve.sample(out);
 }
 
 // A sharp turn persists as the measurement window shrinks. A smooth bend
@@ -549,13 +561,15 @@ inline QList<int> sharpTurns(const Path &p,double radius){
     for(int i=1;i+1<n;++i){
         if(std::min(s[i],s.last()-s[i])<radius*.45)continue;
         const Point a=at(s[i]-radius,0),b=at(s[i]+radius,1);
+        // Pen-up jitter can accumulate a long path without going anywhere.
+        if(std::min(len(p[i]-a),len(b-p[i]))<radius*.45)continue;
         const double mid=turn(p[i]-a,b-p[i]);
         if(mid<42*degree)continue;
         const Point l=at(s[i]-2*radius,2),r=at(s[i]+2*radius,3);
         const double broad=turn(p[i]-l,r-p[i]);
         if(broad<45*degree||mid<.70*broad)continue;
-        const double fine=turn(p[i]-at(s[i]-.38*radius,4),at(s[i]+.38*radius,5)-p[i]);
-        if(fine<.70*mid)continue;
+        const double fine=turn(p[i]-at(s[i]-.25*radius,4),at(s[i]+.25*radius,5)-p[i]);
+        if(fine<.8*mid||fine<.65*broad)continue;
         const double score=mid+broad+std::min(fine,mid);
         if(corners.size()==1||s[i]-s[corners.last()]>=radius){
             corners<<i;best=score;
@@ -566,23 +580,56 @@ inline QList<int> sharpTurns(const Path &p,double radius){
     corners<<n-1;
     return corners;
 }
+inline int farthest(const Path &p,int a,int b,double tolerance){
+    int split=a;
+    for(int i=a+1;i<b;++i){
+        const double d=segmentDistance(p[i],p[a],p[b]);
+        if(d>tolerance){split=i;tolerance=d;}
+    }
+    return split;
+}
+// Use Douglas-Peucker on the denoised path to place knots at significant
+// bends. Splitting on the raw cubic residual would fit the tremor as well.
+inline void knots(const Path &p,int a,int b,double tolerance,QList<int> &indices){
+    const int split=farthest(p,a,b,tolerance);
+    if(split!=a){
+        knots(p,a,split,tolerance,indices);
+        knots(p,split,b,tolerance,indices);
+    }else indices<<b;
+}
+// Estimate the endpoint tangent over half a span. Keep the first bend
+// convex even when the nearest samples drift across the chord.
+inline Point endTangent(Point a,Point mid,Point b,Point atB){
+    const Point v=unit(b-a),u=unit(mid-a);
+    if(dot(v,u)>0&&cross(v,u)*cross(v,atB)<0)return u;
+    return unit(v*3-atB);
+}
 inline void smoothPart(Path &out,const Path &part,double scale){
     const Point a=part.first(),b=part.last();
     const double chord=len(b-a);
-    double bend=0;
-    for(Point p:part)bend=std::max(bend,segmentDistance(p,a,b));
-    if(bend<=.6||(bend<=.025*chord&&!undulates(resample(part,96),95))){
+    if(straightRun(part)){
         straight(out,b,chord>12?12:2.4);
         return;
     }
     const double length=lengthOf(part);
-    const int limit=std::clamp(2*int(part.size()),8,1024);
-    const int count=std::clamp(int(std::ceil(length/std::clamp(scale*.006,.7,4.))),8,limit);
+    const int count=std::clamp(int(std::ceil(length/std::max(1.,scale*.01))),16,256);
     const Path clean=filtered(filtered(resample(part,count)));
-    const double tolerance=std::clamp(scale*.003,.45,1.8);
+    QList<int> index{0};
+    // Keep the noise floor proportional on very small or very large strokes.
+    const double extent=std::min(scale,length);
+    knots(clean,0,count-1,std::clamp(6.,.018*extent,.03*extent),index);
+    if(index.size()==2){straight(out,b,2.4);return;}
+    Path tangent;
+    for(int i=1;i+1<index.size();++i){
+        const Point q=clean[index[i]];
+        tangent<<unit(unit(q-clean[index[i-1]])+unit(clean[index[i+1]]-q));
+    }
+    const int first=index[1],last=index[index.size()-2];
+    tangent.prepend(endTangent(a,clean[first/2],clean[first],tangent.first()));
+    tangent.append(-endTangent(b,clean[(last+count-1)/2],clean[last],-tangent.last()));
     QList<double> params(count);
-    fit(out,clean.constData(),clean.size(),unit(clean[1]-a),unit(clean[count-2]-b),
-        tolerance*tolerance,params.data());
+    for(int i=1;i<index.size();++i)
+        fit(out,clean.constData()+index[i-1],index[i]-index[i-1]+1,tangent[i-1],-tangent[i],params.data());
 }
 // Dense stationary jitter can multiply the measured path length. Use a
 // short moving average before measuring turns when the two lengths diverge.
@@ -602,9 +649,31 @@ inline Path guide(const Path &p,double scale,double coarse){
     }
     return clean;
 }
+// Two long, straight sides support a corner even if local tremor masks it.
+// Measure RMS across each side, giving the stationary tail no extra weight.
+inline bool straightSide(const Path &raw,const Path &samples){
+    if(straightRun(raw))return true;
+    const double chord=len(raw.last()-raw.first()),length=lengthOf(samples);
+    return length<1.2*chord&&lengthOf(raw)>1.01*length&&rmsOffset(samples)<=std::max(8.,.035*chord);
+}
 inline Result smooth(const Path &ink,double scale,double coarse){
+    const int peak=farthest(ink,0,ink.size()-1,.15*scale);
+    const double bend=turn(ink[peak]-ink.first(),ink.last()-ink[peak]);
+    if(peak&&len(ink.last()-ink.first())>.2*scale&&bend>55*degree){
+        const Path left=ink.mid(0,peak+1),right=ink.mid(peak);
+        constexpr int count=48,quarter=count/4;
+        const Path before=filtered(resample(left,count)),after=filtered(resample(right,count));
+        const double local=turn(ink[peak]-before[count-3],after[2]-ink[peak]);
+        // A rounded peak has nearly parallel incoming and outgoing tails.
+        const double outer=turn(before[quarter]-ink.first(),ink.last()-after[count-1-quarter]);
+        if(local>45*degree&&outer>.55*bend&&straightSide(left,before)&&straightSide(right,after)){
+            Path out{ink.first()};
+            straight(out,ink[peak]);straight(out,ink.last());
+            return {Kind::Curve,out,{},false};
+        }
+    }
     const Path p=guide(ink,scale,coarse);
-    const auto cuts=sharpTurns(p,std::clamp(scale*.04,5.,32.));
+    const auto cuts=sharpTurns(p,std::clamp(scale*.065,8.,44.));
     // Closing the loop must also respect the one-pixel endpoint tolerance.
     const bool closed=len(p.last()-p.first())<std::min(1.,.05*scale);
     Path out{p.first()};
@@ -633,9 +702,17 @@ inline Result recognise(const QPolygonF &ink,qreal minSize=24){
         x0=std::min(x0,q.x());x1=std::max(x1,q.x());
         y0=std::min(y0,q.y());y1=std::max(y1,q.y());
     }
-    const double diagonal=len({x1-x0,y1-y0});
-    if(p.size()<3||diagonal<minSize||diagonal<=.05||!std::isfinite(diagonal)||lengthOf(p)>maxLength)return {};
+    const double diagonal=len({x1-x0,y1-y0}),travel=lengthOf(p);
+    if(p.size()<3||diagonal<minSize||diagonal<=.05||!std::isfinite(diagonal)||travel>maxLength)return {};
     const Path samples=filtered(resample(p,96));
+    const double chord=len(p.last()-p.first());
+    if(chord>.2*diagonal){
+        const bool narrow=straightRun(p);
+        if(auto arrow=straightArrow(samples,narrow))return arrow;
+        // Dense noise can inflate travel and put isolated points outside the band.
+        if(narrow||(travel>1.12*chord&&straightRun(samples)&&rmsOffset(samples)<.03*chord))
+            return line(Kind::Line,p.first(),p.last());
+    }
     int end=int(.65*samples.size());
     for(int i=end+1;i<samples.size();++i)
         if(squared(samples[i]-samples[0])<squared(samples[end]-samples[0]))end=i;

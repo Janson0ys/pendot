@@ -79,7 +79,7 @@ void expect(const Result &r,Kind kind,std::source_location where=std::source_loc
 Path readInk(const Path &ink,Kind kind,std::source_location where=std::source_location::current()){
     const auto r=Shapes::recognise(ink);
     expect(r,kind,where);
-    if(kind==Kind::Curve&&!r.outline.isEmpty()){
+    if((kind==Kind::Curve||kind==Kind::Arc)&&!r.outline.isEmpty()){
         CHECK(len(r.outline.first()-ink.first())<=1);
         CHECK(len(r.outline.last()-ink.last())<=1);
     }
@@ -324,15 +324,15 @@ void drawing(){
     for(double length:{6.,30.,80.,400.})drag(Kind::Arrow,from,from+P(length,0));
 }
 
-Path sine(int count,double wobble,double amplitude=48){
+Path sine(int count,double wobble,double amplitude=48,double cycles=3){
     Path p;
     for(int i=0;i<count;++i){
         const double t=double(i)/(count-1);
-        p<<P(600*t,amplitude*std::sin(1080*t*rad)+wobble*std::sin(360*61*t*rad));
+        p<<P(600*t,amplitude*std::sin(360*cycles*t*rad)+wobble*std::sin(360*61*t*rad));
     }
     return p;
 }
-void wave(const Path &ink,double amplitude){
+void wave(const Path &ink,double amplitude,int expected=6,double tolerance=.1){
     const auto p=readInk(ink,Kind::Curve);
     int direction=0,extrema=0;
     for(int i=1;i<p.size();++i){
@@ -341,12 +341,56 @@ void wave(const Path &ink,double amplitude){
         if(std::abs(v.y())<1e-7)continue;
         const int sign=v.y()>0?1:-1;
         if(direction&&direction!=sign){
-            CHECK(std::abs(p[i-1].y()-direction*amplitude)<=.1*amplitude);
+            CHECK(std::abs(p[i-1].y()-direction*amplitude)<=tolerance*amplitude);
             ++extrema;
         }
         direction=sign;
     }
-    CHECK(extrema==6);
+    CHECK(extrema==expected);
+}
+
+// Zero slope at each end keeps the corner unambiguous despite the wobble.
+Path shakyEdge(P a,P b,double amplitude,int cycles){
+    Path p{a};
+    const P perpendicular=turn(b-a,90)/len(b-a);
+    for(int i=1;i<120;++i){
+        const double t=i/120.,s=std::sin(360*cycles*t*rad);
+        p<<a+(b-a)*t+perpendicular*(amplitude*s*s*s);
+    }
+    p<<b;return p;
+}
+void straightness(){
+    const P elbow(200,0),end(200,80);
+    const Path longSide=shakyEdge({},elbow,10,2),shortSide=shakyEdge(elbow,end,6,1);
+    for(const Path &side:{longSide,shortSide}){
+        const Path p=readInk(side,Kind::Line);
+        CHECK(near(p,side.first())&&near(p,side.last()));
+        for(P q:p)CHECK(std::abs(cross(q-side.first(),side.last()-side.first()))<1e-7);
+    }
+    const auto l=readInk(longSide+shortSide.mid(1),Kind::Curve);
+    CHECK(near(l,elbow)&&corners(closed(l)).size()==3);
+    Path e=shakyEdge({-70,0},{70,0},7,2);
+    for(int i=2;i<=320;i+=2)e<<P(70*polar(-i).x(),90*polar(-i).y());
+    const auto rounded=readInk(e,Kind::Curve);
+    CHECK(near(rounded,{70,0}));
+    for(P q:rounded){
+        if(len(q-P(70,0))<1e-7)break;
+        CHECK(std::abs(q.y())<1e-7);
+    }
+    for(double spread:{2.,6.})
+        readInk(trace({{0,0},{300,0},{270,-spread},{300,0},{270,spread}},2,0),Kind::Arrow);
+    readInk(trace({{0,0},{40,0},{35,2}},1,0),Kind::Arrow);
+    // Circular caps immediately above both limits, in both directions.
+    for(double width:{80.,300.})for(double sign:{-1.,1.}){
+        const double h=std::max(6.,.05*width)+.01,r=width*width/(8*h)+h/2;
+        Path cap;
+        for(int i=0;i<=100;++i){
+            const double x=width*(i/100.-.5);
+            cap<<P(x,sign*(std::sqrt(r*r-x*x)-(r-h)));
+        }
+        readInk(cap,Kind::Arc);
+        readInk({cap.first(),cap[50],cap.last()},Kind::Arc);
+    }
 }
 void freehand(){
     Path spiral,eight,a,e,s;
@@ -379,17 +423,19 @@ void freehand(){
         CHECK(corners(closed(p)).size()==way.size());
     }
     for(double wobble:{0.,1.2})wave(sine(601,wobble),48);
-    wave(sine(601,0,30),30);
+    readInk(sine(601,0,30),Kind::Line); // exactly 5% of the chord
+    for(double amplitude:{48.,72.})for(double cycles:{1.,1.5,2.5})
+        wave(sine(601,0,amplitude,cycles),amplitude,int(2*cycles),.15);
     auto noisy=sine(5000,0);
     std::mt19937 rng(42);
     for(P &q:noisy)q.ry()+=6.*rng()/(rng.max()+1.)-3;
     wave(noisy,48);
 }
 
-// Independent, bounded disk noise, including at corners and at both endpoints.
 struct Generator {
     std::mt19937 rng;
     double pick(double lo,double hi){return lo+(hi-lo)*rng()/(rng.max()+1.);}
+    // Independent, bounded disk noise, including at corners and at both endpoints.
     Path stroke(Kind k){
         const double size=pick(60,600),rotation=pick(0,360),noise=pick(.01,.03)*size;
         Path path;
@@ -416,7 +462,123 @@ struct Generator {
         sample(path.last());
         return ink;
     }
+    Path tremor(const Path &ideal,double strength){
+        const double rotation=pick(0,360);
+        std::array<P,6> phase;
+        for(P &p:phase)p={pick(0,360),pick(0,360)};
+        std::normal_distribution<double> noise(0,.25);
+        Path ink;
+        // Cosine easing, then 25 stationary samples with only sensor noise changing.
+        for(int i=0;i<=225;++i){
+            const double t=(1-std::cos(180*rad*std::min(i,200)/200))/2;
+            const double u=t*(ideal.size()-1);
+            const int j=std::min(int(u),int(ideal.size())-2);
+            P q=turn(ideal[j]+(ideal[j+1]-ideal[j])*(u-j),rotation);
+            for(int k=1;k<=6;++k){
+                const double a=360*1.7*k*t;
+                q+=P(std::sin((a+phase[k-1].x())*rad),std::sin((a+phase[k-1].y())*rad))*(2.2*strength/k);
+            }
+            ink<<q+P{noise(rng),noise(rng)};
+        }
+        return ink;
+    }
 };
+
+double deviation(const Path &p){
+    const P v=p.last()-p.first();
+    double largest=0;
+    for(P q:p)largest=std::max(largest,std::abs(cross(v,q-p.first())));
+    return largest/len(v);
+}
+bool withinLimit(const Path &p){
+    return deviation(p)<=std::max(6.,.05*len(p.last()-p.first()));
+}
+void tremblingLines(){
+    constexpr int trials=60;
+    Generator g{std::mt19937(0xc0ffee)};
+    for(int width:{80,150,300,500})for(double strength:{.6,1.2,2.}){
+        int lines=0,within=0,straightened=0;
+        for(int i=0;i<trials;++i){
+            const auto ink=g.tremor({P(),P(width,0)},strength);
+            const auto r=Shapes::recognise(ink);
+            sampled(r);
+            const bool line=r.kind==Kind::Line;
+            if(line){
+                ++lines;
+                CHECK(deviation(r.outline)<1e-7);
+                CHECK(len(r.outline.first()-ink.first())<=1&&len(r.outline.last()-ink.last())<=1);
+            }
+            if(withinLimit(ink)){
+                ++within;
+                if(line)++straightened;
+            }
+        }
+        std::printf("Line %3dpx x %.1f: %2d/%d (%6.2f%%), within limit %d/%d\n",
+                    width,strength,lines,trials,100.*lines/trials,straightened,within);
+        CHECK(straightened==within);
+    }
+}
+
+// Accumulate turns of the same sign, including partial runs at both ends.
+int changes(const Path &p){
+    double bend=0;
+    int previous=0,count=0;
+    for(int i=1;i+1<p.size();++i){
+        const double delta=angle(p[i]-p[i-1],p[i+1]-p[i]);
+        if(bend*delta<0)bend=0;
+        bend+=delta;
+        if(std::abs(bend)<1)continue;
+        const int sign=bend>0?1:-1;
+        if(previous&&sign!=previous)++count;
+        previous=sign;
+    }
+    return count;
+}
+void tremblingCurves(){
+    Path s,parabola,bell;
+    for(int i=0;i<=240;++i){
+        const double t=i/240.,x=t-.5;
+        s<<(t<.5?P(0,-80)+polar(-30-480*t)*80:P(0,80)+polar(-90+480*x)*80);
+        parabola<<P(360*t,170*4*x*x);
+        bell<<P(400*t,150*std::exp(-x*x/(2*.15*.15)));
+    }
+    constexpr int trials=60;
+    Generator g{std::mt19937(0x51a9)};
+    const Path elbow{{0,0},{0,200},{200,200}};
+    auto check=[&](const char *name,const Path &ideal,int expected,bool allowArc=false){
+        CHECK(changes(ideal)==expected);
+        int total=0;
+        std::printf("%-9s %d sign changes, x0.6/1.2/2.0:",name,expected);
+        for(double strength:{.6,1.2,2.}){
+            int ok=0;
+            for(int i=0;i<trials;++i){
+                const auto ink=g.tremor(ideal,strength);
+                const auto r=Shapes::recognise(ink);
+                sampled(r);
+                // Zero changes alone would accept a rounded corner. At t=.5
+                // the sample at the elbow must join the two straight runs.
+                if(ideal==elbow&&withinLimit(ink.mid(0,101))&&withinLimit(ink.mid(100))){
+                    CHECK(r.kind==Kind::Curve&&near(r.outline,ink[100]));
+                    CHECK(!r.outline.isEmpty()&&corners(closed(r.outline)).size()==3);
+                }
+                if(r.kind!=Kind::Curve&&!(allowArc&&r.kind==Kind::Arc))continue;
+                CHECK(len(r.outline.first()-ink.first())<=1&&len(r.outline.last()-ink.last())<=1);
+                if(changes(r.outline)==expected)++ok;
+            }
+            std::printf(" %d/%d",ok,trials);
+            total+=ok;
+        }
+        std::printf(" = %d/%d (%6.2f%%)\n",total,3*trials,100.*total/(3*trials));
+        CHECK(total*100>=3*trials*95);
+    };
+    check("S",s,1);
+    check("Parabola",parabola,0,true);
+    check("Bell",bell,2);
+    check("L",elbow,0);
+    // The shallower parabola can fit a circle. Exercise the cubic path too.
+    for(P &q:parabola)q.ry()*=1.5;
+    check("Tall parabola",parabola,0);
+}
 void accuracy(){
     constexpr int trials=240;
     for(Kind want:{Kind::Line,Kind::Arrow,Kind::Circle,Kind::Ellipse,Kind::Rectangle,Kind::Triangle}){
@@ -451,7 +613,8 @@ void timing(){
     CHECK(times.back()<=5);
 }
 int main(){
-    reference();polygons();arcs();drawing();freehand();accuracy();timing();
+    reference();polygons();arcs();drawing();straightness();freehand();accuracy();
+    tremblingLines();tremblingCurves();timing();
     std::printf("%d results checked, %d failures\n",results,failures);
     return failures!=0;
 }
