@@ -210,6 +210,22 @@ sc('shape-split',O2+dg('QaB',L2)+PICK('rect')+"view 1\npen d:200,300 d:300,400\n
 sc('shape-canvas',"fire file.new_edgeless\nwait 900\n"+PICK('rect')+"pen w:.25,.47 w:.65,.6\nwait 200\ngrab a\n"+U+"wait 100\ngrab b\n",lambda r,o:noerr(o)+ex(dark(r/'a.png')>300 and dark(r/'b.png')<20,f"ink {dark(r/'a.png')} then {dark(r/'b.png')}"))
 sc('shape-narrow',"win 60 60 760 900\nwait 300\nstate\ngrab a\n",lambda r,o:noerr(o)+ex('shape=0' in states(o)[-1] and 'shape=0(hidden)' not in states(o)[-1],'no room for the shape button at 760'))
 sc('shape-side',PICK('rect')+"pendown d:200,300\npendrag d:300,400\nkey F6 cs\npendrag d:320,420\npenup d:320,420\nwait 250\nstate\nsnap a\n",both(boxed('a',200,300,320,420),seq(lambda s:(btn(s).split()[0],'shape=0' in s),[('Lasso',True)])))
+def drawn(p,n=4):   # what SpeedyNote paints: its own Catmull-Rom pass over the stored points
+    out=[p[0]]
+    for i in range(len(p)-1):
+        a,b,c,d=p[max(0,i-1)],p[i],p[i+1],p[min(len(p)-1,i+2)]
+        for t in (k/n for k in range(1,n+1)): out.append(tuple(.5*(2*b[k]+(c[k]-a[k])*t+(2*a[k]-5*b[k]+4*c[k]-d[k])*t*t+(3*b[k]-a[k]-3*c[k]+d[k])*t**3) for k in (0,1)))
+    return out
+def off(p,a,b): u=max(0,min(1,((p[0]-a[0])*(b[0]-a[0])+(p[1]-a[1])*(b[1]-a[1]))/math.dist(a,b)**2));return math.dist(p,(a[0]+u*(b[0]-a[0]),a[1]+u*(b[1]-a[1])))
+def sharp(tag,*ways): return lambda r,o:(lambda q:ex(len(q)==len(ways),f'{len(q)} strokes')+[f'{tag}: painted {m:.2f} off the straight sides' for k in q for m in [min(max(min(off(p,a,b) for a,b in zip(w,w[1:])) for p in drawn(k['xy'])) for w in ways)] if m>.3])(inks(r,tag))
+sc('shape-sharp-rect',FIT+PICK('rect')+"pen d:200,300 d:420,400\nwait 100\nsnap a\n",sharp('a',((200,300),(420,300),(420,400),(200,400),(200,300))))
+sc('shape-sharp-triangle',FIT+PICK('triangle')+"pen d:200,300 d:400,400\nwait 100\nsnap a\n",sharp('a',((300,300),(400,400),(200,400),(300,300))))
+AH=[(400+28*math.cos(math.radians(180+q)),300+28*math.sin(math.radians(180+q))) for q in (26,-26)]
+sc('shape-sharp-arrow',FIT+PICK('arrow')+"pen d:200,300 d:400,300\nwait 100\nsnap a\n",sharp('a',((200,300),(400,300)),(AH[0],(400,300),AH[1])))
+MANY="gap 8\n"+''.join(f"pen d:{180+(i%12)*30},{640+i//12*30} d:{195+(i%12)*30},{640+i//12*30}\n" for i in range(104))+"gap 60\nwait 200\n"
+sc('shape-full',FIT+MANY+PICK('rect')+"pen d:200,300 d:300,400\n"+URU,both(count(dict(a=105,b=104,c=105)),lambda r,o:ex(not any(q['y0']<600 for q in inks(r,'b')),'the wrong stroke went')))
+SY="pencursor 1\npenmouse 1\n"
+sc('shape-synth',SY+PICK('rect')+"pen d:200,300 d:300,400\n"+URU,both(boxed('a',200,300,300,400),count(dict(a=1,b=0,c=1))))
 # shapes: hold still
 def way(f,n=40): return ' '.join('d:%.1f,%.1f'%f(i/n) for i in range(n+1))
 wob=lambda i,k=0:2.2*math.sin(17.3*i+k)+1.4*math.sin(41.1*i+k*2)
@@ -238,4 +254,7 @@ sc('hold-pages',FAR+hold(way(lambda t:(300+80*math.cos(6.35*t),1080+80*math.sin(
 sc('hold-split',O2+dg('QaB',L2)+"view 1\n"+hold(RING)+"snap a\n",oval('a',300,350,70,70,4),**two)
 sc('hold-lasso',"key F6 cs\npendraw d:290,70 d:490,70 d:490,160 d:290,160 d:290,75\nwait 1300\npenup d:290,75\nwait 250\nstate\nsnap a\n",both(count(dict(a=0)),seq(lambda s:btn(s).split()[0],['Lasso'])))
 sc('hold-canvas',"fire file.new_edgeless\nwait 900\npendraw "+' '.join('w:%.4f,%.4f'%(.45+.12*math.cos(6.3*i/40),.53+.05*math.sin(6.3*i/40)) for i in range(41))+"\nwait 1200\npenup w:.57,.53\nwait 100\ngrab a\n"+U+"wait 100\ngrab b\n",lambda r,o:noerr(o)+ex(dark(r/'a.png')>300 and dark(r/'b.png')<20,f"ink {dark(r/'a.png')} then {dark(r/'b.png')}"))
+sc('hold-sharp',FIT+hold(BOX)+"snap a\n",lambda r,o:(lambda q:sharp('a',((q['x0'],q['y0']),(q['x1'],q['y0']),(q['x1'],q['y1']),(q['x0'],q['y1']),(q['x0'],q['y0'])))(r,o))(inks(r,'a')[0]))
+sc('hold-full',FIT+MANY+hold(RING)+URU,both(count(dict(a=105,b=104,c=105)),lambda r,o:ex(not any(q['y0']<600 for q in inks(r,'b')),'the wrong stroke went')))
+sc('hold-synth',SY+hold(RING)+URU,both(oval('a',300,350,70,70,4),count(dict(a=1,b=0,c=1))))
 
