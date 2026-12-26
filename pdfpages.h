@@ -1,10 +1,16 @@
 #pragma once
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDeadlineTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
+#include <QMutex>
+#include <QSemaphore>
+#include <QThread>
 #include <QUuid>
+#include <atomic>
+#include <functional>
 #include <QtCore/qt_windows.h>
 #include <asyncinfo.h>
 #include <shcore.h>
@@ -192,12 +198,70 @@ public:
         return image.scaled(width,height,Qt::IgnoreAspectRatio,Qt::SmoothTransformation);
     }
 };
-inline Reader &reader(){
-    thread_local Reader instance;
+class Service {
+    QMutex gate;
+    QSemaphore ready,done;
+    std::function<void(Reader &)> job;
+    QThread *worker=nullptr;
+    std::atomic_bool stopped=false;
+
+    void run(){
+        Reader reader; // Release COM and DLLs before Windows starts thread teardown.
+        for(;;){
+            ready.acquire();
+            if(!job)return;
+            job(reader);
+            done.release();
+        }
+    }
+public:
+    void call(std::function<void(Reader &)> request){
+        // One synchronous request at a time, independent of the caller's event loop.
+        QMutexLocker lock(&gate);
+        auto *app=QCoreApplication::instance();
+        if(stopped||!app)return;
+        if(!worker){
+            worker=QThread::create([this]{run();});
+            worker->moveToThread(app->thread()); // The first caller may be short-lived.
+            worker->start();
+        }
+        if(!worker->isRunning())return;
+        job=std::move(request);
+        ready.release();
+        done.acquire();
+        job={};
+    }
+    void stop(){
+        stopped=true;
+        QMutexLocker lock(&gate);
+        if(!worker)return;
+        ready.release();
+        worker->wait();
+        delete worker;
+        worker=nullptr;
+    }
+};
+inline Service &service(){
+    static Service instance;
     return instance;
 }
+inline void stop(){service().stop();}
+inline void watchQuit(){
+    auto *app=QCoreApplication::instance();
+    QObject::connect(app,&QCoreApplication::aboutToQuit,app,stop,Qt::DirectConnection);
+    qAddPostRoutine(stop); // Also cover programs that never enter exec().
+}
+Q_COREAPP_STARTUP_FUNCTION(watchQuit)
 } // namespace Pdf
 
-inline QList<QSizeF> pdfSizes(const QString &file){return Pdf::reader().sizes(file);}
-inline QImage pdfPage(const QString &file,int index,int width){return Pdf::reader().render(file,index,width);}
+inline QList<QSizeF> pdfSizes(const QString &file){
+    QList<QSizeF> result;
+    Pdf::service().call([&](Pdf::Reader &reader){result=reader.sizes(file);});
+    return result;
+}
+inline QImage pdfPage(const QString &file,int index,int width){
+    QImage result;
+    Pdf::service().call([&](Pdf::Reader &reader){result=reader.render(file,index,width);});
+    return result;
+}
 } // namespace Shelf

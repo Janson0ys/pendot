@@ -62,23 +62,35 @@ inline bool missing(const QString &p){
     const auto e=GetLastError();
     return e==ERROR_FILE_NOT_FOUND||e==ERROR_PATH_NOT_FOUND;
 }
+inline bool link(const WIN32_FIND_DATAW &d){
+    return (d.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)&&IsReparseTagNameSurrogate(d.dwReserved0);
+}
 inline bool plain(const QString &p,bool dir){
     const auto a=attrs(p);
-    return a!=INVALID_FILE_ATTRIBUTES&&!(a&FILE_ATTRIBUTE_REPARSE_POINT)&&bool(a&FILE_ATTRIBUTE_DIRECTORY)==dir;
+    if(a==INVALID_FILE_ATTRIBUTES||bool(a&FILE_ATTRIBUTE_DIRECTORY)!=dir)return false;
+    if(!(a&FILE_ATTRIBUTE_REPARSE_POINT))return true;
+    WIN32_FIND_DATAW d;
+    HANDLE h=FindFirstFileW(native(p).c_str(),&d);
+    if(h==INVALID_HANDLE_VALUE)return false;
+    FindClose(h);
+    return !link(d)&&bool(d.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)==dir;
 }
-inline bool realPath(QString p,bool allowMissing=false){
+inline bool realPath(QString p,bool allowMissing=false,const QString &root={}){
     if(p.isEmpty()||!QDir::isAbsolutePath(p)||p.contains(QChar::Null))return false;
+    if(!root.isEmpty()&&!within(p,root))return false;
     for(;;){
         if(!plain(p,true)&&!(allowMissing&&missing(p)))return false;
+        if(same(p,root))return true; // The library may itself live below a junction.
         QString up=parent(p);
-        if(same(up,p))return true;
+        if(same(up,p))return root.isEmpty();
         p=up;
     }
 }
 // A coloured folder may have no notebooks from which to infer an Explorer move.
 inline QString folderId(const QString &path){
+    if(!plain(path,true))return {};
     HANDLE h=CreateFileW(native(path).c_str(),FILE_READ_ATTRIBUTES,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,
-                         nullptr,OPEN_EXISTING,FILE_FLAG_BACKUP_SEMANTICS|FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+                         nullptr,OPEN_EXISTING,FILE_FLAG_BACKUP_SEMANTICS,nullptr);
     if(h==INVALID_HANDLE_VALUE)return {};
     BY_HANDLE_FILE_INFORMATION info;
     bool ok=GetFileInformationByHandle(h,&info);
@@ -135,21 +147,21 @@ inline bool entries(const QString &p,auto visit){
     bool ok=true;
     do{
         const QString name=QString::fromWCharArray(data.cFileName);
-        if(name!="."&&name!=".."&&!visit(name,data.dwFileAttributes)){ok=false;break;}
+        if(name!="."&&name!=".."&&!visit(name,data)){ok=false;break;}
     }while(FindNextFileW(h,&data));
     ok=ok&&GetLastError()==ERROR_NO_MORE_FILES;
     FindClose(h);
     return ok;
 }
 inline QByteArray read(const QString &file){
-    // One open per manifest on the hot scan path. Do not follow a redirected document.json.
+    // Check the tag before opening normally so Windows can hydrate cloud files.
+    if(!plain(file,false))return {};
     HANDLE h=CreateFileW(native(file).c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,
-                         nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+                         nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
     if(h==INVALID_HANDLE_VALUE)return {};
     BY_HANDLE_FILE_INFORMATION info;
     QByteArray bytes;
-    if(GetFileInformationByHandle(h,&info)&&!(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)
-       &&!info.nFileSizeHigh&&info.nFileSizeLow<=128*1024*1024){
+    if(GetFileInformationByHandle(h,&info)&&!info.nFileSizeHigh&&info.nFileSizeLow<=128*1024*1024){
         bytes=QByteArray(info.nFileSizeLow,Qt::Uninitialized);
         DWORD got=0;
         if(!ReadFile(h,bytes.data(),info.nFileSizeLow,&got,nullptr)||got!=info.nFileSizeLow)bytes={};
@@ -166,8 +178,9 @@ inline bool save(const QString &path,const QByteArray &bytes){
     return f.open(QIODevice::WriteOnly)&&f.write(bytes)==bytes.size()&&f.commit();
 }
 inline bool setTime(const QString &file,FILETIME time){
+    if(!plain(file,false))return false;
     HANDLE h=CreateFileW(native(file).c_str(),FILE_WRITE_ATTRIBUTES,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,
-                         nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+                         nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
     if(h==INVALID_HANDLE_VALUE)return false;
     bool ok=SetFileTime(h,nullptr,nullptr,&time);
     CloseHandle(h);
@@ -207,8 +220,8 @@ inline Note inspect(const QString &path,const QString &folder){
     return n;
 }
 inline void scanDir(Shelved &s,const QString &p,const QString &folder){
-    if(!entries(p,[&](const QString &name,DWORD a){
-        if(name.startsWith('.')||!(a&FILE_ATTRIBUTE_DIRECTORY)||(a&FILE_ATTRIBUTE_REPARSE_POINT))return true;
+    if(!entries(p,[&](const QString &name,const auto &d){
+        if(name.startsWith('.')||!(d.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)||link(d))return true;
         const QString child=join(p,name);
         if(bundle(name))s.notes<<inspect(child,folder);
         else{
@@ -224,18 +237,46 @@ inline void scanDir(Shelved &s,const QString &p,const QString &folder){
 inline bool tree(const QString &p,QStringList &files,QStringList &dirs){
     if(!plain(p,true))return false;
     dirs<<p;
-    return entries(p,[&](const QString &name,DWORD a){
-        if(a&FILE_ATTRIBUTE_REPARSE_POINT)return false;
+    return entries(p,[&](const QString &name,const auto &d){
+        if(link(d))return false;
         QString child=join(p,name);
-        if(a&FILE_ATTRIBUTE_DIRECTORY)return tree(child,files,dirs);
+        if(d.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)return tree(child,files,dirs);
         files<<child;
         return true;
     });
 }
+// For deletion inspect the pinned entry itself, even if it changed since enumeration.
+inline HANDLE pin(const QString &path,bool dir,bool erase){
+    const DWORD access=FILE_READ_ATTRIBUTES|(dir?FILE_LIST_DIRECTORY:0)|(erase?DELETE:0);
+    const DWORD share=dir?FILE_SHARE_READ|FILE_SHARE_WRITE:0;
+    HANDLE h=CreateFileW(native(path).c_str(),access,share,nullptr,
+                         OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_BACKUP_SEMANTICS,nullptr);
+    if(h==INVALID_HANDLE_VALUE)return h;
+    FILE_ATTRIBUTE_TAG_INFO info;
+    if(GetFileInformationByHandleEx(h,FileAttributeTagInfo,&info,sizeof info)
+       &&bool(info.FileAttributes&FILE_ATTRIBUTE_DIRECTORY)==dir
+       &&(!(info.FileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!IsReparseTagNameSurrogate(info.ReparseTag)))return h;
+    CloseHandle(h);
+    return INVALID_HANDLE_VALUE;
+}
+inline bool deleteOnClose(HANDLE h){
+    FILE_DISPOSITION_INFO disposition{TRUE};
+    if(SetFileInformationByHandle(h,FileDispositionInfo,&disposition,sizeof disposition))return true;
+    // Don't change attributes on disk, even temporarily, if a later file prevents deletion.
+    FILE_DISPOSITION_INFO_EX force{FILE_DISPOSITION_FLAG_DELETE|FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE};
+    return SetFileInformationByHandle(h,FileDispositionInfoEx,&force,sizeof force);
+}
+inline bool discardFile(const QString &p){
+    HANDLE h=pin(p,false,true);
+    if(h==INVALID_HANDLE_VALUE)return false;
+    const bool ok=deleteOnClose(h);
+    CloseHandle(h);
+    return ok;
+}
 inline bool discard(const QString &p){
     QStringList files,dirs;
     if(!tree(p,files,dirs))return false;
-    for(const auto &f:files)if(!QFile::remove(f))return false;
+    for(const auto &f:files)if(!discardFile(f))return false;
     for(auto i=dirs.crbegin();i!=dirs.crend();++i)if(!QDir().rmdir(*i))return false;
     return true;
 }
@@ -252,12 +293,22 @@ inline bool unchanged(const QString &p,const Snapshot &state){
     QStringList files,dirs;
     return tree(p,files,dirs)&&snapshot(files)==state;
 }
+inline bool writableCopy(const QString &p){
+    const DWORD flags=attrs(p);
+    if(flags==INVALID_FILE_ATTRIBUTES)return false;
+    if(!(flags&FILE_ATTRIBUTE_READONLY))return true;
+    const DWORD rest=flags&~FILE_ATTRIBUTE_READONLY;
+    return plain(p,false)&&SetFileAttributesW(native(p).c_str(),rest?rest:FILE_ATTRIBUTE_NORMAL);
+}
 inline bool copyTree(const QString &a,const QString &b,Snapshot *source=nullptr){
     QStringList files,dirs;
     if(!tree(a,files,dirs))return false;
     const auto state=snapshot(files);
     for(const auto &d:dirs)if(d!=a&&!QDir().mkdir(b+d.mid(a.size())))return false;
-    for(const auto &f:files)if(!QFile::copy(f,b+f.mid(a.size())))return false;
+    for(const auto &f:files){
+        const QString out=b+f.mid(a.size());
+        if(!QFile::copy(f,out)||(out.endsWith(".pdf",Qt::CaseInsensitive)&&!writableCopy(out)))return false;
+    }
     QStringList copies,subdirs;
     if(!tree(b,copies,subdirs)||copies.size()!=files.size()||subdirs.size()!=dirs.size()||!unchanged(a,state))return false;
     for(const auto &f:files){
@@ -419,7 +470,8 @@ struct Changes {
         }
         for(const auto &c:copies){
             if(!QFile::copy(c.from,c.to)){problem="无法复制笔记的 PDF。";return false;}
-            tx.undo<<[p=c.to]{return QFile::remove(p);};
+            tx.undo<<[p=c.to]{return discardFile(p);};
+            if(!writableCopy(c.to)){problem="无法设置 PDF 的文件属性。";return false;}
         }
         for(const auto &e:edits)if(!e.apply(tx)){problem="无法保存笔记信息。";return false;}
         return true;
@@ -554,16 +606,19 @@ class Library {
         session->message=text;
     }
     QString rel(const QString &path)const{return path.mid(root.size()+(root.endsWith('/')?0:1));}
+    bool safeDir(const QString &path,bool allowMissing=false)const{
+        return !root.isEmpty()&&LibraryFiles::realPath(path,allowMissing,root);
+    }
     QString checked(QString p,bool folder=false,bool allowMissing=false)const{
         using namespace LibraryFiles;
         if(root.isEmpty())return {};
         p=QDir::fromNativeSeparators(p);
-        if(p.isEmpty()||same(p,root))return folder&&realPath(root,allowMissing)?root:QString();
+        if(p.isEmpty()||same(p,root))return folder&&safeDir(root,allowMissing)?root:QString();
         if(!QDir::isAbsolutePath(p))p=join(root,p);
         const QString relative=rel(p);
         if(!within(p,root)||!validRelative(relative)||(folder&&bundle(p)))return {};
         QString dir=root;
-        if(!realPath(dir,allowMissing))return {};
+        if(!safeDir(dir,allowMissing))return {};
         for(const auto &part:relative.split('/')){
             dir=join(dir,part);
             if(allowMissing&&missing(dir))continue;
@@ -573,13 +628,13 @@ class Library {
             FindClose(h);
             // Reject short names that could bypass .pendot or .snb checks.
             if(!same(part,QString::fromWCharArray(d.cFileName))||!(d.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)
-               ||(d.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT))return {};
+               ||link(d))return {};
         }
         return dir;
     }
     bool setup()const{
         using namespace LibraryFiles;
-        if(root.isEmpty()||!realPath(meta,true)||!QDir().mkpath(meta)||!plain(meta,true))return false;
+        if(!safeDir(meta,true)||!QDir().mkpath(meta)||!plain(meta,true))return false;
         if(!SetFileAttributesW(native(meta).c_str(),attrs(meta)|FILE_ATTRIBUTE_HIDDEN))return false;
         for(const auto &p:{work,bin})if(!plain(p,true)&&!(missing(p)&&QDir().mkdir(p)))return false;
         return true;
@@ -587,7 +642,7 @@ class Library {
     Catalog load()const{
         using namespace LibraryFiles;
         Catalog c;
-        if(!realPath(meta)){
+        if(!safeDir(meta)){
             if(!missing(meta)){c.writable=false;warn("目录表不可用，仍可打开笔记。");}
             return c;
         }
@@ -685,7 +740,8 @@ class Library {
         Transaction tx;
         if(!tx.stage(tmp)||!QDir().mkdir(tmp+(canvas?"/tiles":"/pages"))||
            !QDir().mkpath(tmp+"/assets/images")||!save(tmp+"/.snb_marker",{}))return tx.fail("无法新建笔记。");
-        if(!pdf.isEmpty()&&(!QFile::copy(pdf,tmp+"/source.pdf")||original.size()!=QFileInfo(tmp+"/source.pdf").size()
+        if(!pdf.isEmpty()&&(!QFile::copy(pdf,tmp+"/source.pdf")||!writableCopy(tmp+"/source.pdf")
+           ||original.size()!=QFileInfo(tmp+"/source.pdf").size()
            ||original.lastModified()!=QFileInfo(pdf).lastModified()))return tx.fail("PDF 已更改或无法复制。");
         const QString colour=(look.paper.isValid()?look.paper:QColor(Qt::white)).name(QColor::HexArgb);
         const QString line=(look.line.isValid()?look.line:QColor(200,200,200)).name();
@@ -735,15 +791,15 @@ public:
         root(path.isEmpty()?QString():LibraryFiles::absolute(path)),meta(LibraryFiles::join(root,".pendot")),
         work(meta+"/work"),bin(meta+"/trash"),index(meta+"/catalog.json"),backup(meta+"/catalog.backup.json"){
         using namespace LibraryFiles;
-        if(root.isEmpty()||!realPath(meta))return;
+        if(!safeDir(meta))return;
         load();
         if(!plain(work,true))return;
         const auto limit=QDateTime::currentDateTimeUtc().addSecs(-3600);
-        entries(work,[&](const QString &name,DWORD flags){
+        entries(work,[&](const QString &name,const auto &d){
             const QString p=work+'/'+name;
-            if(!(flags&FILE_ATTRIBUTE_REPARSE_POINT)&&QFileInfo(p).lastModified()<limit){
-                if(flags&FILE_ATTRIBUTE_DIRECTORY)discard(p);
-                else QFile::remove(p);
+            if(!link(d)&&QFileInfo(p).lastModified()<limit){
+                if(d.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)discard(p);
+                else discardFile(p);
             }
             return true;
         });
@@ -757,7 +813,7 @@ public:
         Shelved s;
         const QString p=absolute(path);
         if(path.isEmpty()||missing(p))return s;
-        if(!realPath(p))s.error="书库目录不可用。";
+        if(!realPath(p,false,p))s.error="书库目录不可用。";
         else scanDir(s,p,{});
         return s;
     }
@@ -881,7 +937,7 @@ public:
     Outcome prepareOpen(const QString &path,const QHash<QString,QString> &open={})const{
         using namespace LibraryFiles;
         const QString p=QDir::isAbsolutePath(path)?absolute(path):checked(path);
-        if(!bundle(p)||!realPath(p)||(within(p,root)&&checked(p).isEmpty()))return error("找不到笔记。");
+        if(!bundle(p)||(within(p,root)?checked(p).isEmpty():!realPath(p,false,p)))return error("找不到笔记。");
         for(auto it=open.cbegin();it!=open.cend();++it)if(same(absolute(it.key()),p))return done({p});
         const auto id=object(read(doc(p)))["notebook_id"].toString();
         bool collision=false;
@@ -915,7 +971,7 @@ public:
         QStringList out;
         for(const auto &path:paths){
             const QString p=absolute(path),dest=join(dir,leaf(p));
-            if(!bundle(p)||!valid(title(p))||!realPath(p)||within(p,root)||within(root,p))return error("请选择书库外的笔记。");
+            if(!bundle(p)||!valid(title(p))||!realPath(p,false,p)||within(p,root)||within(root,p))return error("请选择书库外的笔记。");
             if(!lengthError(dest).isEmpty())return error(lengthError(dest));
             if(!missing(dest)||out.contains(dest,Qt::CaseInsensitive))return error(conflict(dest));
             for(const auto &job:std::as_const(jobs))
@@ -985,7 +1041,7 @@ private:
         using namespace LibraryFiles;
         if(!batchId(id)||item< -1)return false;
         const auto dir=bin+'/'+id;
-        if(!realPath(dir))return false;
+        if(!safeDir(dir))return false;
         const auto o=object(read(dir+"/items.json"));
         const auto when=date(o["when"]);
         const auto list=o["items"].toArray();
@@ -1007,8 +1063,8 @@ private:
     void finishBatch(const QString &id)const{
         using namespace LibraryFiles;
         const QString dir=bin+'/'+id;
-        if(plain(dir,true)&&entries(dir,[](const QString &name,DWORD){return name=="items.json";})){
-            QFile::remove(dir+"/items.json");
+        if(safeDir(dir)&&entries(dir,[](const QString &name,const auto &){return name=="items.json";})){
+            discardFile(dir+"/items.json");
             QDir().rmdir(dir);
         }
     }
@@ -1034,7 +1090,7 @@ public:
         const QString list=dir+"/items.json";
         if(!save(list,json({{"when",stamp()},{"items",items}})))return tx.fail("无法保存回收站清单。");
         tx.undo<<[list,dir]{
-            return entries(dir,[](const QString &n,DWORD){return n=="items.json";})&&QFile::remove(list);
+            return entries(dir,[](const QString &n,const auto &){return n=="items.json";})&&QFile::remove(list);
         };
         if(!change.apply(tx))return tx.fail(change.problem);
         if(!follow(change.moves))return tx.fail("无法保存目录表。");
@@ -1045,8 +1101,8 @@ public:
     QList<Trashed> trash()const{
         using namespace LibraryFiles;
         QList<Trashed> result;
-        if(!realPath(bin))return result;
-        entries(bin,[&](const QString &id,DWORD){
+        if(!safeDir(bin))return result;
+        entries(bin,[&](const QString &id,const auto &){
             QList<Record> items;
             if(records(id,-1,items))for(const auto &r:items)result<<r.label;
             return true;
@@ -1091,47 +1147,52 @@ private:
     Outcome erase(const QList<Record> &items)const{
         using namespace LibraryFiles;
         QStringList files,dirs;
-        QSet<QString> batches;
+        QHash<QString,QSet<QString>> batches;
         for(const auto &r:items){
-            if(!realPath(parent(r.file))||!tree(r.file,files,dirs))return error("回收站中有链接或无法读取的文件。");
-            batches.insert(r.label.id);
+            if(!safeDir(parent(r.file))||!tree(r.file,files,dirs))return error("回收站中有链接或无法读取的文件。");
+            batches[r.label.id].insert(leaf(r.file));
         }
         // Pin every parent first. A junction swapped into the tree must never redirect deletion.
         QList<HANDLE> handles;
         const auto close=qScopeGuard([&]{for(auto h:handles)CloseHandle(h);});
         auto reserve=[&](const QString &path,bool isDir,bool erase){
-            const DWORD access=(isDir?FILE_LIST_DIRECTORY:FILE_READ_ATTRIBUTES)|(erase?DELETE:0);
-            HANDLE h=CreateFileW(native(path).c_str(),access,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,
-                                 OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_BACKUP_SEMANTICS,nullptr);
+            HANDLE h=pin(path,isDir,erase);
             if(h==INVALID_HANDLE_VALUE)return false;
             handles<<h;
-            BY_HANDLE_FILE_INFORMATION data;
-            return GetFileInformationByHandle(h,&data)&&!(data.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)
-                &&bool(data.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)==isDir
-                &&(isDir||!(data.dwFileAttributes&FILE_ATTRIBUTE_READONLY));
+            return true;
         };
-        const auto refused=error("回收站中有链接、只读或被占用的文件。");
+        const auto refused=error("回收站中有链接、被占用或无法访问的文件。");
         for(const auto &p:{root,meta,bin})if(!reserve(p,true,false))return refused;
-        for(const auto &id:batches)if(!reserve(bin+'/'+id,true,false))return refused;
+        for(auto it=batches.cbegin();it!=batches.cend();++it){
+            const auto dir=bin+'/'+it.key();
+            bool complete=true;
+            if(!entries(dir,[&](const QString &name,const auto &){
+                if(!same(name,"items.json")&&!it->contains(name.toLower()))complete=false;
+                return true;
+            }))return refused;
+            // The last item also removes the manifest. Reserve it before marking anything for deletion.
+            if(complete){
+                dirs.prepend(dir);
+                files<<dir+"/items.json";
+            }else if(!reserve(dir,true,false))return refused;
+        }
         const int firstDir=handles.size();
         for(const auto &dir:dirs)if(!reserve(dir,true,true))return refused;
         const int firstFile=handles.size();
         for(const auto &file:files)if(!reserve(file,false,true))return refused;
-        FILE_DISPOSITION_INFO disposition{TRUE};
         for(int i=firstFile;i<handles.size();++i){
-            if(SetFileInformationByHandle(handles[i],FileDispositionInfo,&disposition,sizeof disposition))continue;
-            disposition.DeleteFile=FALSE;
+            if(deleteOnClose(handles[i]))continue;
+            FILE_DISPOSITION_INFO disposition{FALSE};
             while(i>firstFile)SetFileInformationByHandle(handles[--i],FileDispositionInfo,&disposition,sizeof disposition);
             return error("无法彻底删除文件。");
         }
         while(handles.size()>firstFile)CloseHandle(handles.takeLast());
         while(handles.size()>firstDir){
-            if(!SetFileInformationByHandle(handles.last(),FileDispositionInfo,&disposition,sizeof disposition))
+            if(!deleteOnClose(handles.last()))
                 return error("部分空文件夹无法移除。");
             CloseHandle(handles.takeLast());
         }
         while(handles.size()>3)CloseHandle(handles.takeLast());
-        for(const auto &id:batches)finishBatch(id);
         update([&](Catalog &c){for(const auto &r:items)c.forget(rel(r.file));});
         return done();
     }
@@ -1145,7 +1206,7 @@ public:
         using namespace LibraryFiles;
         QList<Record> items;
         if(missing(bin))return done();
-        if(!realPath(bin)||!entries(bin,[&](const QString &id,DWORD){return records(id,-1,items);}))
+        if(!safeDir(bin)||!entries(bin,[&](const QString &id,const auto &){return records(id,-1,items);}))
             return error("无法安全读取回收站。");
         return items.isEmpty()?done():erase(items);
     }

@@ -9,6 +9,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QThread>
+#include <QTimer>
 #include <QtCore/qt_windows.h>
 #include <algorithm>
 #include <cstdio>
@@ -74,8 +75,8 @@ QString make(Library &lib,const QString &name,const QString &folder={},Paper pap
     CHECK(QFileInfo(path+"/.snb_marker").isFile()&&QDir(path+"/assets/images").exists());
     return path;
 }
-HANDLE hold(const QString &path){
-    HANDLE h=CreateFileW(reinterpret_cast<LPCWSTR>(path.utf16()),GENERIC_READ,FILE_SHARE_READ,
+HANDLE hold(const QString &path,DWORD share=FILE_SHARE_READ){
+    HANDLE h=CreateFileW(reinterpret_cast<LPCWSTR>(path.utf16()),GENERIC_READ,share,
                          nullptr,OPEN_EXISTING,FILE_FLAG_BACKUP_SEMANTICS,nullptr);
     CHECK(h!=INVALID_HANDLE_VALUE);
     return h;
@@ -83,6 +84,24 @@ HANDLE hold(const QString &path){
 void setTime(const QString &file,const QDateTime &time){
     QFile f(file);
     CHECK(f.open(QIODevice::ReadWrite)&&f.setFileTime(time,QFileDevice::FileModificationTime));
+}
+void linkedParent(){
+    const QString root=absolute("scan-link/books");
+    Library lib(root);
+    const auto book=make(lib,"linked");
+    CHECK(QFile::exists("outside/books/linked.snb"+doc));
+    CHECK(!findNote(Library::scan(root),book).broken);
+    const auto removed=lib.remove({book});
+    success(removed);
+    CHECK(lib.trash().size()==1);
+    success(lib.purge(removed.undo));
+    CHECK(!QFile::exists(removed.paths.first())&&lib.trash().isEmpty());
+    // A notebook outside the library may also be reached through a junction.
+    Library home(absolute("L"));
+    const auto outside=make(lib,"visitor");
+    success(home.prepareOpen(outside));
+    success(home.adopt({outside},{}));
+    CHECK(!QFile::exists(outside)&&QFile::exists(absolute("L/visitor.snb")+doc));
 }
 void scan(){
     const QString root=absolute("S");
@@ -185,7 +204,9 @@ void catalog(){
     const QString root=absolute("C"),state=root+"/.pendot",catalog=state+"/catalog.json";
     const QString a=root+"/a.snb",b=root+"/b.snb",c=root+"/c.snb";
     {
-        CHECK(QFile::exists(state+"/work/unfinished/partial"));
+        const auto partial=state+"/work/unfinished/partial";
+        CHECK(QFile::exists(partial));
+        CHECK(SetFileAttributesW(LibraryFiles::native(partial).c_str(),FILE_ATTRIBUTE_READONLY));
         Library lib(root);
         CHECK(!QFile::exists(state+"/work/unfinished"));
         const auto empty=success(lib.createFolder({},"empty",5));
@@ -354,8 +375,14 @@ void paint(){
             QJsonObject tile{{"layers",QJsonArray{}},{"objects",QJsonArray{QJsonObject{
                 {"type","textbox"},{"x",450},{"y",450},{"width",124},{"height",124},
                 {"text",""},{"backgroundColor","#ff00ff00"}}}}};
-            writeJson(bundle+"/tiles/2,1.json",tile);
-            CHECK(page(bundle,-1,300).pixelColor(150,200)==QColor(Qt::green));
+            const auto file=bundle+"/tiles/2,1.json",cache=absolute("tile-cache");
+            writeJson(file,tile);
+            const auto painted=page(bundle,-1,300);
+            CHECK(painted.pixelColor(150,200)==QColor(Qt::green));
+            CHECK(CoverDetail::cached(bundle,-1,300,cache)==painted);
+            HANDLE lock=hold(file,0);
+            CHECK(CoverDetail::cached(bundle,-1,300,cache)==painted);
+            CloseHandle(lock);
             continue;
         }
         CHECK(manifest["mode"]=="paged"&&manifest["page_count"]==1&&n.pages==1&&n.size==size);
@@ -370,12 +397,13 @@ void paint(){
         CHECK((image.pixelColor(12,32).red()<240)==(paper==Paper::Lines));
         CHECK((image.pixelColor(12,24).red()<240)==(paper==Paper::Grid));
     }
-    const QString bundle=make(lib,"art"),file=pagePath(bundle),images=bundle+"/assets/images";
+    QString bundle=make(lib,"art");
+    const QString images=bundle+"/assets/images";
     CHECK(QDir().mkpath(images));
     QImage square(32,32,QImage::Format_RGB32);
     square.fill(Qt::green);
     CHECK(square.save(images+"/green.png"));
-    auto art=json(file);
+    auto art=json(pagePath(bundle));
     art["objects"]=QJsonArray{
         QJsonObject{{"type","image"},{"imagePath","green.png"},{"x",20},{"y",20},{"width",50},{"height",50}},
         QJsonObject{{"type","textbox"},{"text","A"},{"backgroundColor","#ff0000ff"},{"fontColor","#ffffffff"},
@@ -385,7 +413,7 @@ void paint(){
         QJsonObject{{"visible",true},{"strokes",QJsonArray{
             stroke(120,"#ffff0000"),stroke(160,"#800000ff"),stroke(220,"#ff000000",.25)}}},
         QJsonObject{{"visible",false},{"strokes",QJsonArray{stroke(190,"#ff000000")}}}};
-    writeJson(file,art);
+    writeJson(pagePath(bundle),art);
     const auto image=page(bundle,0,320);
     CHECK(image.pixelColor(40,40)==QColor(Qt::green)&&image.pixelColor(200,70)==QColor(Qt::blue));
     CHECK(image.pixelColor(200,120)==QColor(Qt::red)&&image.pixelColor(240,123)==QColor(Qt::red));
@@ -395,7 +423,13 @@ void paint(){
     const QString cache=absolute("cache");
     CHECK(CoverDetail::cached(bundle,0,320,cache)==image);
     CHECK(!QDir(cache).entryList(QDir::Files).isEmpty());
-    CHECK(CoverDetail::cached(bundle,0,320,cache)==image);
+    const auto checkHit=[&]{
+        HANDLE lock=hold(pagePath(bundle),0);
+        CHECK(page(bundle,0,320).isNull());
+        CHECK(CoverDetail::cached(bundle,0,320,cache)==image);
+        CloseHandle(lock);
+    };
+    checkHit();
     const auto oldest=cache+"/"+QString(64,'a')+".png";
     QFile stale(oldest);
     CHECK(stale.open(QIODevice::NewOnly|QIODevice::WriteOnly)&&stale.resize(200*1024*1024));
@@ -404,6 +438,14 @@ void paint(){
     square.fill(Qt::yellow);
     CHECK(square.save(images+"/green.png"));
     setTime(images+"/green.png",QDateTime::currentDateTimeUtc().addSecs(-60));
+    CHECK(CoverDetail::cached(bundle,0,320,cache)==image);
+    success(lib.createFolder({},"gallery"));
+    bundle=success(lib.move({bundle},"gallery"));
+    checkHit();
+    bundle=success(lib.rename(bundle,"painting"));
+    checkHit();
+    const auto file=pagePath(bundle);
+    setTime(file,QDateTime::currentDateTimeUtc().addSecs(-60));
     CHECK(CoverDetail::cached(bundle,0,320,cache).pixelColor(40,40)==QColor(Qt::yellow));
     CHECK(!QFileInfo::exists(oldest)&&QDir(cache).entryList(QDir::Files).size()==2);
     writeFile(file,"{");
@@ -435,6 +477,17 @@ void pdfs(){
     worker->start();
     CHECK(worker->wait(20000));
     delete worker;
+    for(int i=0;i<4;++i){
+        auto *reader=QThread::create([&]{
+            CHECK(pdfSizes(source)==expected);
+            CHECK(pdfPage(source,1,200).size()==QSize(200,160));
+        });
+        reader->start();
+        CHECK(reader->wait(5000));
+        delete reader;
+        CHECK(pdfSizes(source)==expected);
+        CHECK(pdfPage(source,2,100).size()==QSize(100,150));
+    }
     CHECK(background.merge(Library::scan(absolute("worker"))).notes.size()==2);
     Library lib(root);
     success(lib.createFolder({},"folder",4));
@@ -477,8 +530,13 @@ void pdfs(){
     CHECK(page(bundle,-1,200).size()==QSize(200,300));
     const auto stamp=QDateTime::fromString("2024-02-03T04:05:06Z",Qt::ISODate);
     setTime(bundle+doc,stamp);
+    const auto cache=absolute("pdf-cache");
+    CHECK(CoverDetail::cached(bundle,0,320,cache)==overlay);
     success(lib.move({root+"/folder"},"target"));
     const QString path=root+"/target/folder/原稿.snb";
+    HANDLE held=hold(pagePath(path),0);
+    CHECK(CoverDetail::cached(path,0,320,cache)==overlay);
+    CloseHandle(held);
     const auto after=json(path+doc);
     CHECK(after["pdf_path"]==path+"/source.pdf"&&after["pdf_relative_path"]=="source.pdf");
     CHECK(after["extra"]==manifest["extra"]&&QFileInfo(path+doc).lastModified()==stamp);
@@ -514,16 +572,55 @@ void pdfs(){
     CHECK(!QFile::exists(external)&&QFile::exists(source)&&readFile(adopted+"/source.pdf")==readFile(source));
     CHECK(json(adopted+doc)["pdf_path"]==adopted+"/source.pdf"&&json(adopted+doc)["pdf_relative_path"]=="source.pdf");
 }
+void readOnlyPdf(){
+    const auto source=absolute("原稿.pdf");
+    const auto original=LibraryFiles::attrs(source);
+    CHECK(SetFileAttributesW(LibraryFiles::native(source).c_str(),original|FILE_ATTRIBUTE_READONLY));
+    Library lib(absolute("R"));
+    const auto book=success(lib.importPdf({},source)),copy=book+"/source.pdf";
+    CHECK(readFile(copy)==readFile(source)&&!(LibraryFiles::attrs(copy)&FILE_ATTRIBUTE_READONLY));
+    // Simulate a notebook imported before the read-only fix.
+    CHECK(SetFileAttributesW(LibraryFiles::native(copy).c_str(),FILE_ATTRIBUTE_READONLY));
+    const auto duplicate=success(lib.duplicate(book));
+    CHECK(!(LibraryFiles::attrs(duplicate+"/source.pdf")&FILE_ATTRIBUTE_READONLY));
+    const auto removed=lib.remove({book,duplicate});
+    success(removed);
+    CHECK(!QFile::exists(book)&&lib.trash().size()==2);
+    const auto pdf=removed.paths[0]+"/source.pdf",other=removed.paths[1]+doc;
+    const auto first=readFile(removed.paths[0]+doc),second=readFile(other);
+    HANDLE lock=hold(other);
+    const auto failed=lib.purge(removed.undo);
+    CloseHandle(lock);
+    rejected(failed);
+    CHECK(lib.trash().size()==2&&readFile(removed.paths[0]+doc)==first&&readFile(other)==second);
+    CHECK(readFile(pdf)==readFile(source)&&(LibraryFiles::attrs(pdf)&FILE_ATTRIBUTE_READONLY));
+    const auto list=QFileInfo(removed.paths[0]).absolutePath()+"/items.json";
+    lock=hold(list);
+    const auto blocked=lib.emptyTrash();
+    CloseHandle(lock);
+    rejected(blocked);
+    CHECK(lib.trash().size()==2&&readFile(pdf)==readFile(source)&&readFile(other)==second);
+    success(lib.purge(removed.undo));
+    CHECK(lib.trash().isEmpty()&&!QFile::exists(removed.paths[0])&&!QFile::exists(removed.paths[1]));
+    CHECK(QFile::exists(source)&&(LibraryFiles::attrs(source)&FILE_ATTRIBUTE_READONLY));
+    CHECK(SetFileAttributesW(LibraryFiles::native(source).c_str(),original));
+}
 } // namespace
 
 int main(int argc,char **argv){
     QGuiApplication app(argc,argv);
     CHECK(QFileInfo("原稿.pdf").isFile()&&QFileInfo("scan-link").isJunction());
+    linkedParent();
     scan();
     files();
     catalog();
     trash();
     paint();
     pdfs();
+    readOnlyPdf();
+    QTimer::singleShot(0,&QCoreApplication::quit);
+    CHECK(app.exec()==0);
+    const auto source=absolute("原稿.pdf");
+    CHECK(pdfSizes(source).isEmpty()&&pdfPage(source,0,320).isNull());
     std::puts("library tests passed");
 }

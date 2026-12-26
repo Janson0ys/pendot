@@ -218,30 +218,31 @@ struct Layer {
 };
 
 struct Scene {
-    QString bundle,pdf;
+    QString bundle,pdf,pageId;
+    QJsonObject doc,meta;
+    QFileInfo manifest;
+    struct Part {QFileInfo file; QPointF offset;};
+    QList<Part> parts;
     int width=0,pdfIndex=-1,type=0,spacing=0;
     QColor paper,line;
     QRectF view;
     QList<Layer> layers;
     QHash<QString,int> byId;
-    QCryptographicHash key{QCryptographicHash::Sha256};
     qint64 remaining=pageLimit;
 
-    void stamp(const QFileInfo &info){
-        key.addData(info.absoluteFilePath().toUtf8());
-        key.addData(":" + QByteArray::number(info.size()) + ":" +
-                    QByteArray::number(info.lastModified().toMSecsSinceEpoch()) + "|");
-    }
-    QJsonObject read(const QString &path,bool manifest=false){
-        QFile file(path);
-        const QFileInfo info(file);
-        const auto limit=manifest?pageLimit:remaining;
-        if(!info.isFile()||info.size()>limit||!file.open(QIODevice::ReadOnly))return {};
-        stamp(info);
+    static QJsonObject read(const QFileInfo &info){
+        QFile file(info.filePath());
+        if(!file.open(QIODevice::ReadOnly))return {};
         const auto bytes=file.read(info.size()+1);
         if(bytes.size()!=info.size()||file.error()!=QFile::NoError)return {};
-        if(!manifest)remaining-=bytes.size();
         return QJsonDocument::fromJson(bytes).object();
+    }
+    bool part(const QFileInfo &file,QPointF offset={}){
+        if(!LibraryFiles::plain(file.absolutePath(),true)||!LibraryFiles::plain(file.filePath(),false)
+           ||file.size()<=0||file.size()>remaining)return false;
+        remaining-=file.size();
+        parts.append({file,offset});
+        return true;
     }
     void defineLayers(const QJsonArray &defs){
         // An object with affinity K is painted immediately before layer K+1.
@@ -277,14 +278,24 @@ struct Scene {
                 if(!name.isEmpty()&&!name.startsWith("//")){
                     if(QDir::isAbsolutePath(name))path=name;
                     else if(QFileInfo(name).fileName()==name)path=bundle+"/assets/images/"+name;
-                    if(!path.isEmpty())stamp(QFileInfo(path));
                 }
             }else if(data["type"]!="textbox")continue;
             layer.objects.append({data,offset,path});
         }
     }
-    bool resolve(const QJsonObject &doc,const QString &id){
-        QString absolute=doc["pdf_path"].toString(),relative=doc["pdf_relative_path"].toString();
+    QString sourceFile(const QJsonObject &source,bool main,int *index=nullptr)const{
+        const auto absolute=source["path"].toString(main?doc["pdf_path"].toString():QString());
+        const auto relative=source["relative_path"].toString(main?doc["pdf_relative_path"].toString():QString());
+        auto path=LibraryFiles::resolvePdf(bundle,absolute,relative,main);
+        if(path.isEmpty()&&source["bundled"].toBool()){
+            const auto file=source["bundled_file"].toString();
+            if(file.isEmpty())return {};
+            if(index)*index=source["page_map"].toObject()[QString::number(*index)].toInt(-1);
+            path=QDir(bundle).absoluteFilePath(file);
+        }
+        return path;
+    }
+    bool resolve(const QString &id){
         const auto sources=doc["pdf_sources"].toArray();
         bool primary=id.isEmpty();
         QJsonObject source;
@@ -294,44 +305,70 @@ struct Scene {
             if(id.isEmpty()?!main:s["id"]!=id)continue;
             source=s;
             primary=main;
-            absolute=s["path"].toString(main?absolute:QString());
-            relative=s["relative_path"].toString(main?relative:QString());
             break;
         }
         if(!id.isEmpty()&&source.isEmpty())return false;
-        pdf=LibraryFiles::resolvePdf(bundle,absolute,relative,primary);
-        if(pdf.isEmpty()&&source["bundled"].toBool()){
-            const auto file=source["bundled_file"].toString();
-            pdfIndex=source["page_map"].toObject()[QString::number(pdfIndex)].toInt(-1);
-            if(file.isEmpty()||pdfIndex<0)return false;
-            pdf=QDir(bundle).absoluteFilePath(file);
-        }
-        if(pdf.isEmpty())return false;
-        stamp(QFileInfo(pdf));
-        return true;
+        pdf=sourceFile(source,primary,&pdfIndex);
+        return !pdf.isEmpty()&&pdfIndex>=0;
     }
-    bool canvas(const QJsonObject &doc){
+    QByteArray cacheKey()const{
+        const auto id=doc["notebook_id"].toString();
+        if(id.trimmed().isEmpty())return {};
+        // Renames and PDF moves preserve the manifest time but can change its length.
+        QJsonArray key{id,pageId,width,manifest.lastModified().toMSecsSinceEpoch(),doc["default_background"],meta};
+        auto stamp=[&](const QFileInfo &file){
+            key.append(file.size());
+            key.append(file.lastModified().toMSecsSinceEpoch());
+        };
+        for(const auto &item:parts){
+            key.append(item.offset.x());
+            key.append(item.offset.y());
+            stamp(item.file);
+        }
+        if(pageId.isEmpty()){
+            key.append(doc["last_position"]);
+            key.append(doc["tile_size"]);
+            key.append(doc["layers"]);
+        }else{
+            // Page JSON may override the manifest's choice of PDF source.
+            const auto sources=doc["pdf_sources"].toArray();
+            bool primary=false;
+            auto stampPdf=[&](const QJsonObject &source,bool main){
+                const auto file=sourceFile(source,main);
+                key.append(source["id"]);
+                key.append(main);
+                key.append(source["page_map"]);
+                if(!file.isEmpty())stamp(QFileInfo(file));
+                else key.append(QJsonValue::Null);
+            };
+            for(int i=0;i<sources.size();++i){
+                const bool main=LibraryFiles::primary(doc,i);
+                stampPdf(sources[i].toObject(),main);
+                primary=primary||main;
+            }
+            if(!primary&&(!doc["pdf_path"].toString().isEmpty()||!doc["pdf_relative_path"].toString().isEmpty()))
+                stampPdf({},true);
+        }
+        return QCryptographicHash::hash(QJsonDocument(key).toJson(QJsonDocument::Compact),QCryptographicHash::Sha256);
+    }
+    bool canvas(){
         const auto centre=point(doc["last_position"].toObject());
         if(std::abs(centre.x())>1e12||std::abs(centre.y())>1e12)return false;
         view=QRectF(0,0,768,1024);
         view.moveCenter(centre);
         const int tile=doc["tile_size"].toInt(1024);
         if(tile<1||tile>1000000)return false;
-        const auto defs=doc["layers"].toArray();
-        if(!defs.isEmpty())defineLayers(defs);
         // Objects and strokes can extend beyond their owner tile.
         const auto nearby=view.adjusted(-tile,-tile,tile,tile);
         const auto index=doc["tile_index"].toArray();
         for(const auto &v:index){
-            const auto parts=v.toString().split(',');
-            if(parts.size()!=2)continue;
+            const auto coords=v.toString().split(',');
+            if(coords.size()!=2)continue;
             bool a=false,b=false;
-            const int x=parts[0].toInt(&a),y=parts[1].toInt(&b);
+            const int x=coords[0].toInt(&a),y=coords[1].toInt(&b);
             const QPointF offset(double(x)*tile,double(y)*tile);
             if(!a||!b||!nearby.intersects(QRectF(offset,QSizeF(tile,tile))))continue;
-            const auto data=read(bundle+"/tiles/"+QString::number(x)+","+QString::number(y)+".json");
-            if(data.isEmpty())return false;
-            add(data,offset);
+            if(!part(QFileInfo(bundle+"/tiles/"+QString::number(x)+","+QString::number(y)+".json"),offset))return false;
         }
         return true;
     }
@@ -339,7 +376,9 @@ struct Scene {
         if(index< -1||pixels<=0||pixels>16384||path.isEmpty())return false;
         bundle=QFileInfo(path).absoluteFilePath();
         width=pixels;
-        const auto doc=read(bundle+"/document.json",true);
+        manifest=QFileInfo(bundle+"/document.json");
+        if(!LibraryFiles::plain(bundle,true)||!LibraryFiles::plain(manifest.filePath(),false)||manifest.size()>pageLimit)return false;
+        doc=read(manifest);
         if(doc.isEmpty())return false;
         const auto bg=doc["default_background"].toObject();
         paper=colour(bg["color"],Qt::white);
@@ -350,19 +389,33 @@ struct Scene {
         const bool edgeless=doc["mode"].toString().compare("edgeless",Qt::CaseInsensitive)==0;
         const auto order=doc["page_order"].toArray();
         if(index==-1)index=edgeless?0:std::clamp(doc["last_accessed_page"].toInt(),0,std::max(0,int(order.size())-1));
-        key.addData(QByteArray::number(index)+":"+QByteArray::number(width)+"|");
-        if(edgeless)return index==0&&canvas(doc);
+        if(edgeless)return index==0&&canvas();
         if(index>=order.size())return false;
-        const auto id=order[index].toString();
-        if(id.isEmpty()||id.contains('/')||id.contains('\\')||id.contains(':'))return false;
-        const auto meta=doc["page_metadata"].toObject()[id].toObject();
-        const auto file=bundle+"/pages/"+id+".json";
+        pageId=order[index].toString();
+        if(pageId.isEmpty()||pageId.contains('/')||pageId.contains('\\')||pageId.contains(':')||pageId.contains(QChar::Null))return false;
+        meta=doc["page_metadata"].toObject()[pageId].toObject();
+        const QFileInfo file(bundle+"/pages/"+pageId+".json");
+        if(file.exists())return part(file);
+        return meta["pdf_page"].toInt(-1)>=0&&LibraryFiles::missing(file.filePath());
+    }
+    bool loadContent(){
+        if(pageId.isEmpty()){
+            const auto defs=doc["layers"].toArray();
+            if(!defs.isEmpty())defineLayers(defs);
+            for(const auto &item:std::as_const(parts)){
+                const auto data=read(item.file);
+                if(data.isEmpty())return false;
+                add(data,item.offset);
+            }
+            return true;
+        }
+        const auto bg=doc["default_background"].toObject();
         QJsonObject data;
-        if(QFileInfo::exists(file)){
-            data=read(file);
+        if(!parts.isEmpty()){
+            data=read(parts.constFirst().file);
             if(data.isEmpty()||(!data.contains("width")&&!data.contains("backgroundType")&&
                !data.contains("layers")&&!data.contains("objects")))return false;
-        }else if(meta["pdf_page"].toInt(-1)<0)return false;
+        }
         const double w=data["width"].toDouble(meta["width"].toDouble(816));
         const double h=data["height"].toDouble(meta["height"].toDouble(1056));
         if(w<=0||h<=0||w>1e6||h>1e6)return false;
@@ -372,7 +425,7 @@ struct Scene {
         pdfIndex=data["pdfPageNumber"].toInt(meta["pdf_page"].toInt(-1));
         type=data["backgroundType"].toInt(pdfIndex>=0?1:type);
         spacing=data[type==3?"gridSpacing":"lineSpacing"].toInt(bg[type==3?"grid_spacing":"line_spacing"].toInt(32));
-        if(type==1&&(pdfIndex<0||!resolve(doc,data["pdfSourceId"].toString(meta["pdf_source"].toString()))))return false;
+        if(type==1&&(pdfIndex<0||!resolve(data["pdfSourceId"].toString(meta["pdf_source"].toString()))))return false;
         add(data);
         return true;
     }
@@ -391,6 +444,7 @@ struct Scene {
         lines(view.top(),view.bottom(),false);
     }
     QImage render(){
+        if(!loadContent())return {};
         const double scale=width/view.width(),height=scale*view.height();
         if(height>32767||height*width>64*1024*1024)return {};
         QImage result(width,std::max(1,qRound(height)),QImage::Format_ARGB32_Premultiplied);
@@ -426,8 +480,10 @@ inline QImage cached(const QString &bundle,int index,int width,const QString &di
     Scene scene;
     if(!scene.load(bundle,index,width))return {};
     if(!LibraryFiles::realPath(directory,true))return scene.render();
+    const auto key=scene.cacheKey();
+    if(key.isEmpty())return scene.render();
     const QDir dir(directory);
-    const auto path=dir.filePath(QString::fromLatin1(scene.key.result().toHex())+".png");
+    const auto path=dir.filePath(QString::fromLatin1(key.toHex())+".png");
     static QMutex mutex;
     {
         QMutexLocker lock(&mutex);
