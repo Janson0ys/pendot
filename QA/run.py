@@ -57,6 +57,7 @@ def run(slot,name,script,books=('QaA',),plug=None,timeout=75,prefs=None,env=None
             for x in subs: wipe(path+'\\'+x)
             winreg.DeleteKey(winreg.HKEY_CURRENT_USER,path)
         wipe(f'Software\\{COPY}{slot}')
+        (pathlib.Path(os.environ['APPDATA'])/f'{COPY}{slot}'/'App'/'notebook_library.json').unlink(missing_ok=True)
         mine={}   # start from the real settings, read only, without the recent list and the last session
         def read(path,rel=''):
             try: g=winreg.OpenKey(winreg.HKEY_CURRENT_USER,path)

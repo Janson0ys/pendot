@@ -219,15 +219,16 @@ inline Note inspect(const QString &path,const QString &folder){
     n.pdf=leaf(QDir::fromNativeSeparators(pdf));
     return n;
 }
-inline void scanDir(Shelved &s,const QString &p,const QString &folder){
+inline void scanDir(Shelved &s,const QString &p,const QString &folder,const std::function<bool()> &cancelled){
     if(!entries(p,[&](const QString &name,const auto &d){
+        if(cancelled&&cancelled())return false;
         if(name.startsWith('.')||!(d.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)||link(d))return true;
         const QString child=join(p,name);
         if(bundle(name))s.notes<<inspect(child,folder);
         else{
             QString rel=join(folder,name);
             s.folders<<Folder{rel,name};
-            scanDir(s,child,rel);
+            scanDir(s,child,rel,cancelled);
         }
         return true;
     }))s.error="部分文件夹无法读取，请检查权限。";
@@ -599,6 +600,7 @@ class Library {
     using Changes=LibraryFiles::Changes;
     using Shift=LibraryFiles::Shift;
     QString root,meta,work,bin,index,backup;
+    bool requireRoot;
     // Worker copies share only the session notice and first-write flag, never a live catalog.
     QSharedPointer<LibraryFiles::Session> session=QSharedPointer<LibraryFiles::Session>::create();
     void warn(const QString &text)const{
@@ -634,7 +636,10 @@ class Library {
     }
     bool setup()const{
         using namespace LibraryFiles;
-        if(!safeDir(meta,true)||!QDir().mkpath(meta)||!plain(meta,true))return false;
+        if(!safeDir(meta,true))return false;
+        // Never recreate a configured library if its volume disappeared.
+        if(!plain(meta,true)&&!(requireRoot?QDir(root).mkdir(".pendot"):QDir().mkpath(meta)))return false;
+        if(!plain(meta,true))return false;
         if(!SetFileAttributesW(native(meta).c_str(),attrs(meta)|FILE_ATTRIBUTE_HIDDEN))return false;
         for(const auto &p:{work,bin})if(!plain(p,true)&&!(missing(p)&&QDir().mkdir(p)))return false;
         return true;
@@ -787,9 +792,9 @@ class Library {
         return done({dest});
     }
 public:
-    explicit Library(const QString &path):
+    explicit Library(const QString &path,bool existingOnly=false):
         root(path.isEmpty()?QString():LibraryFiles::absolute(path)),meta(LibraryFiles::join(root,".pendot")),
-        work(meta+"/work"),bin(meta+"/trash"),index(meta+"/catalog.json"),backup(meta+"/catalog.backup.json"){
+        work(meta+"/work"),bin(meta+"/trash"),index(meta+"/catalog.json"),backup(meta+"/catalog.backup.json"),requireRoot(existingOnly){
         using namespace LibraryFiles;
         if(!safeDir(meta))return;
         load();
@@ -808,13 +813,14 @@ public:
         QMutexLocker lock(&session->lock);
         return session->message;
     }
-    static Shelved scan(const QString &path){
+    static Shelved scan(const QString &path,const std::function<bool()> &cancelled={}){
         using namespace LibraryFiles;
         Shelved s;
         const QString p=absolute(path);
         if(path.isEmpty()||missing(p))return s;
         if(!realPath(p,false,p))s.error="书库目录不可用。";
-        else scanDir(s,p,{});
+        else scanDir(s,p,{},cancelled);
+        if(cancelled&&cancelled())return {{},{},"已停止扫描。"};
         return s;
     }
     Shelved merge(Shelved s)const{
@@ -934,17 +940,22 @@ public:
         if(!when.isValid())return error("打开时间无效。");
         return mark({path},[when](QJsonObject &r){if(date(r.value("opened"))<when)r["opened"]=stamp(when);});
     }
-    Outcome prepareOpen(const QString &path,const QHash<QString,QString> &open={})const{
+    Outcome prepareOpen(const QString &path,const QHash<QString,QString> &open={},const QList<Note> *scanned=nullptr)const{
         using namespace LibraryFiles;
         const QString p=QDir::isAbsolutePath(path)?absolute(path):checked(path);
         if(!bundle(p)||(within(p,root)?checked(p).isEmpty():!realPath(p,false,p)))return error("找不到笔记。");
-        for(auto it=open.cbegin();it!=open.cend();++it)if(same(absolute(it.key()),p))return done({p});
+        for(auto it=open.cbegin();it!=open.cend();++it)if(!it.key().isEmpty()&&same(absolute(it.key()),p))return done({p});
         const auto id=object(read(doc(p)))["notebook_id"].toString();
         bool collision=false;
         if(!id.isEmpty()){
             for(auto it=open.cbegin();it!=open.cend();++it)
-                if(it.value()==id&&!same(absolute(it.key()),p))collision=true;
-            if(!collision)for(const auto &n:scan(root).notes)if(n.id==id&&!same(n.path,p)){collision=true;break;}
+                if(it.value()==id&&(it.key().isEmpty()||!same(absolute(it.key()),p)))collision=true;
+            if(!collision){
+                // The shelf already scanned on a worker. Keep the last open-tab
+                // check, any identity change and the host open in one UI turn.
+                const auto notes=scanned?*scanned:scan(root).notes;
+                for(const auto &n:notes)if(n.id==id&&!same(n.path,p)){collision=true;break;}
+            }
         }
         const auto fresh=collision?uuid():QString();
         Changes change;
@@ -956,8 +967,17 @@ public:
         return done({p});
     }
     Outcome adopt(const QStringList &paths,const QString &folder)const{
+        return transferBundles(paths,folder,false);
+    }
+    Outcome returnAdopted(const QStringList &paths,const QString &originalDir)const{
+        return transferBundles(paths,originalDir,true);
+    }
+private:
+    Outcome transferBundles(const QStringList &paths,const QString &folder,bool returning)const{
         using namespace LibraryFiles;
-        const QString dir=checked(folder,true,folder.isEmpty());
+        const QString dir=returning?absolute(folder):checked(folder,true,folder.isEmpty());
+        if(returning&&(!QDir::isAbsolutePath(folder)||within(dir,root)||!realPath(dir,false,dir)))
+            return error("找不到原来的文件夹。");
         if(dir.isEmpty()||paths.isEmpty())return error("请选择笔记和目标文件夹。");
         struct Import {
             Shift path;
@@ -971,18 +991,22 @@ public:
         QStringList out;
         for(const auto &path:paths){
             const QString p=absolute(path),dest=join(dir,leaf(p));
-            if(!bundle(p)||!valid(title(p))||!realPath(p,false,p)||within(p,root)||within(root,p))return error("请选择书库外的笔记。");
+            if(!bundle(p)||!valid(title(p))||!realPath(p,false,p))return error("找不到笔记。");
+            if(returning){
+                if(checked(p).isEmpty()||within(dir,p))return error("无法移回原来的文件夹。");
+            }else if(within(p,root)||within(root,p))return error("请选择书库外的笔记。");
             if(!lengthError(dest).isEmpty())return error(lengthError(dest));
             if(!missing(dest)||out.contains(dest,Qt::CaseInsensitive))return error(conflict(dest));
             for(const auto &job:std::as_const(jobs))
                 if(within(p,job.path.from)||within(job.path.from,p))return error("不能同时移入嵌套的笔记。");
             auto &job=jobs.emplaceBack();
             job.path={p,dest};out<<dest;
-            job.change.adopting=true;
+            job.change.adopting=!returning;
             job.change.moves<<job.path;
             job.change.plan(job.path);
             if(!job.change.problem.isEmpty())return error(job.change.problem);
-            if(QDir::isAbsolutePath(QDir(dir).relativeFilePath(p)))job.tmp=work+'/'+uuid();
+            if(QDir::isAbsolutePath(QDir(dir).relativeFilePath(p)))
+                job.tmp=returning?join(dir,".pendot-"+uuid()):work+'/'+uuid();
         }
         if(!setup())return error("无法写入书库。");
         auto recover=[](const Import &job){
@@ -1025,10 +1049,9 @@ public:
             }
             job.trashed=true;
         }
+        if(returning)update([&](Catalog &c){for(const auto &job:jobs)c.forget(rel(job.path.from));});
         return done(out);
     }
-
-private:
     static bool batchId(const QString &id){
         const QUuid key(id);
         return !key.isNull()&&key.toString(QUuid::WithoutBraces)==id;
@@ -1098,11 +1121,12 @@ public:
         for(const auto &p:paths)out<<remap(QDir::isAbsolutePath(p)?absolute(p):join(root,QDir::fromNativeSeparators(p)),change.moves);
         return done(out,id);
     }
-    QList<Trashed> trash()const{
+    QList<Trashed> trash(const std::function<bool()> &cancelled={})const{
         using namespace LibraryFiles;
         QList<Trashed> result;
         if(!safeDir(bin))return result;
         entries(bin,[&](const QString &id,const auto &){
+            if(cancelled&&cancelled())return false;
             QList<Record> items;
             if(records(id,-1,items))for(const auto &r:items)result<<r.label;
             return true;

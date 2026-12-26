@@ -430,6 +430,7 @@ public:
 #include "memory.h"
 #include "transfer.h"
 #include "tabdrag.h"
+#include "shelf.h"
 class Watcher final : public QObject {
     Board board;
 public:
@@ -440,6 +441,8 @@ public:
     bool eventFilter(QObject *obj,QEvent *e) override {
         if(WindowRouter::watch(obj,e))return true;
         Theme::watch(obj,e);
+        if(e->type()==QEvent::Show && obj->isWidgetType() && obj->inherits("Launcher"))
+            Shelf::install(static_cast<QWidget*>(obj));
         if (TabDrag::filter(e)||DrawBar::escape(obj,e)||handleSideKey(obj,e)||board.handle(obj,e))return true;
         if(e->type()==QEvent::Show && obj->isWidgetType() && obj->inherits("MainWindow")) {
             auto *w=static_cast<QWidget*>(obj);

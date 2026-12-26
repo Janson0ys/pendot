@@ -41,7 +41,7 @@ static QWidget* activePaper(QWidget *w) {
     if(!w || !w->inherits("MainWindow"))return nullptr;
     QWidget* candidate=nullptr;
     for(auto *v:w->findChildren<QWidget*>()) {
-        if(!v->inherits("DocumentViewport") || !v->isVisible())continue;
+        if(!v->inherits("DocumentViewport") || !v->isVisibleTo(w))continue;   // also while the shelf hides the window
         if(v->parentWidget() && v->parentWidget()->styleSheet().contains("solid transparent"))continue;
         if(v->hasFocus() || v->isAncestorOf(QApplication::focusWidget()))return v;
         if(!candidate||v->underMouse())candidate=v;

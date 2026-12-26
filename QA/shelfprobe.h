@@ -80,6 +80,7 @@ struct ShelfProbe {
             return 500;}
         if(c=="entries"){QStringList s;if(auto *m=qobject_cast<QMenu*>(QApplication::activePopupWidget()))for(auto *x:m->actions())if(!x->isSeparator())s<<x->text()+(x->isEnabled()?"":"(off)");log("  entries "+s.join("|"));return 1;}
         if(c=="type"){auto *f=QApplication::focusWidget();if(!f){log("  ERR nothing to type in");return 1;}QInputMethodEvent e;e.setCommitString(a);QApplication::sendEvent(f,&e);return 350;}
+        if(c=="fields"){if(auto *d=QApplication::activeModalWidget())for(auto *l:d->findChildren<QLineEdit*>())log("  field "+l->text());return 1;}
         if(c=="clear"){if(auto *f=qobject_cast<QLineEdit*>(QApplication::focusWidget()))f->selectAll();return 1;}
         if(c=="wheel"){if(auto *w=named("PenDotShelf.canvas")){const QPointF p=QRectF(w->rect()).center();QWheelEvent e(p,w->mapToGlobal(p),QPoint(),QPoint(0,a.toInt()),Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);QApplication::sendEvent(w,&e);}return 200;}
         if(c=="size"){for(auto *w:QApplication::topLevelWidgets())if(w->inherits("Launcher")){const auto n=a.split(' ');w->showNormal();w->resize(n[0].toInt(),n.value(1).toInt());}return 700;}
