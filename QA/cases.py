@@ -270,4 +270,35 @@ sc('hold-scroll',f"pendraw {RING}\nwait 450\nwheel -240\nwait 1200\npenup {last(
 sc('hold-scroll-early',f"pendraw {RING}\nwait 100\nwheel -240\nwait 1300\npenup {last(RING)}\nwait 150\nsnap a\n",boxed('a',230,277,369,421,1,4))
 sc('shape-scroll',PICK('rect')+"pendown d:200,300\npendrag d:260,360\nwheel -240\npendrag d:300,400\npenup d:300,400\nwait 150\nsnap a\n",boxed('a',200,300,300,400))
 sc('shape-steps',PICK('rect')+"pendown d:200,300\npendrag d:260,360\npendrag d:300,400\npenup d:300,400\nwait 150\nsnap a\n",boxed('a',200,300,300,400))
+# shapes: after the change, still holding, the pen pulls the shape bigger or smaller
+RE_=last(RING);AT=lambda x,y:f'd:{x:.1f},{y:.1f}'
+def pull(p,*to,cmd='pen',ms=1200,tail=''):   # hold, then drag in small steps through the points
+    q=[tuple(map(float,last(p)[2:].split(',')))]+list(to);m={'pen':'pendrag','m':'mdrag'}[cmd];u={'pen':'penup','m':'mup'}[cmd]
+    return f"{cmd}draw {p}\nwait {ms}\ngap 25\n"+''.join(f"{m} {AT(a[0]+(b[0]-a[0])*k/6,a[1]+(b[1]-a[1])*k/6)}\n" for a,b in zip(q,q[1:]) for k in range(1,7))+tail+f"{u} {AT(*q[-1])}\ngap 60\nwait 120\n"
+RX,RY=map(float,RE_[2:].split(','));BX,BY=map(float,last(BOX)[2:].split(','));LX,LY=map(float,last(BENT)[2:].split(','))
+one=lambda r,t='a':inks(r,t)[0]
+def ring(tag,cy,rad,t=5): return lambda r,o:noerr(o)+(lambda q:ex(len(q)==1 and near(q[0]['x1']-q[0]['x0'],2*rad,t) and near(q[0]['y1']-q[0]['y0'],2*rad,t) and near((q[0]['y0']+q[0]['y1'])/2,cy,t),f'{tag}: '+str([[round(k[v]) for v in ('x0','y0','x1','y1')] for k in q])))(inks(r,tag))
+sc('pull-grow',pull(RING,(RX,RY-70))+URU,both(ring('a',313,105),count(dict(a=1,b=0,c=1))))
+sc('pull-shrink',pull(RING,(RX,RY+70))+URU,both(ring('a',383,35),count(dict(a=1,b=0,c=1))))
+sc('pull-back',pull(RING,(RX,RY-70),(RX,RY))+URU,both(ring('a',348,70,3),count(dict(a=1,b=0,c=1))))
+sc('pull-shake',FIT+pull(RING,(RX+3,RY-3),(RX-3,RY+3),(RX,RY-4))+URU,both(ring('a',348,70,2),count(dict(a=1,b=0,c=1))))
+sc('pull-min',FIT+pull(RING,(RX,RY+300))+URU,both(count(dict(a=1,b=0,c=1)),lambda r,o:(lambda q:ex(near(q['y1'],418,4) and 5<q['y1']-q['y0']<30,str([round(q[v]) for v in ('x0','y0','x1','y1')])))(one(r))))
+sc('pull-rect',pull(BOX,(BX-44,BY-24))+URU,both(count(dict(a=1,b=0,c=1)),lambda r,o:(lambda q:ex(near(q['x1'],420,4) and near(q['y1'],420,4) and near((q['x1']-q['x0'])/(q['y1']-q['y0']),220/120,.06) and q['x1']-q['x0']>250,str([round(q[v]) for v in ('x0','y0','x1','y1')])))(one(r))))
+sc('pull-rect-sharp',FIT+pull(BOX,(BX-44,BY-24))+"snap a\n",lambda r,o:(lambda q:sharp('a',((q['x0'],q['y0']),(q['x1'],q['y0']),(q['x1'],q['y1']),(q['x0'],q['y1']),(q['x0'],q['y0'])))(r,o))(one(r)))
+sc('pull-line',pull(BENT,(LX+60,LY-140))+URU,both(count(dict(a=1,b=0,c=1)),lambda r,o:(lambda q:ex(near(math.dist(q[0],(200,300)),0,5) and near(math.dist(q[-1],(LX+60,LY-140)),0,5) and max(off(p,q[0],q[-1]) for p in q)<.8,f'{q[0]} to {q[-1]}'))(one(r)['xy'])))
+sc('pull-level',pull(BENT,(LX+60,302))+"snap a\n",lambda r,o:(lambda q:ex(near(q[0][1],q[-1][1],.3),f'{q[0]} to {q[-1]}'))(one(r)['xy']))
+sc('pull-curve',pull(WAVE,(480,250))+URU,both(count(dict(a=1,b=0,c=1)),lambda r,o:(lambda q:ex(near(math.dist(q[0],(180,350)),0,6) and near(math.dist(q[-1],(480,250)),0,6),f'{q[0]} to {q[-1]}'))(one(r)['xy'])))
+sc('pull-smooth',pull(RING,(RX,RY-180))+"snap a\n",lambda r,o:(lambda q:ex(max(math.dist(a,b) for a,b in zip(q,q[1:]))<3 and max(abs(math.dist(p,((one(r)['x0']+one(r)['x1'])/2,(one(r)['y0']+one(r)['y1'])/2))-(one(r)['x1']-one(r)['x0'])/2) for p in q)<1,'coarse after growing'))(one(r)['xy']))
+sc('pull-esc',f"pendraw {RING}\nwait 1200\npendrag {AT(RX,RY-30)}\npendrag {AT(RX,RY-70)}\nkey Escape\npendrag {AT(RX,RY-90)}\npenup {AT(RX,RY-90)}\nwait 120\n"+URU,both(ring('a',348,70,3),count(dict(a=1,b=0,c=1))))
+sc('pull-scroll',f"pendraw {RING}\nwait 1200\npendrag {AT(RX,RY-30)}\npendrag {AT(RX,RY-70)}\nwheel -240\nwait 100\npendrag {AT(RX,RY-90)}\npenup {AT(RX,RY-90)}\nwait 120\n"+URU,both(ring('a',348,70,3),count(dict(a=1,b=0,c=1))))
+sc('pull-leave',f"pendraw {RING}\nwait 1200\npendrag {AT(RX,RY-30)}\npendrag {AT(RX,RY-70)}\nmin\nwait 200\nactivate\nmax\nwait 300\npenup {AT(RX,RY-70)}\nwait 200\nsnap a\n",count(dict(a=1)))
+sc('pull-side',f"pendraw {RING}\nwait 1200\npendrag {AT(RX,RY-30)}\npendrag {AT(RX,RY-70)}\nkey F6 cs\nwait 60\npenup {AT(RX,RY-70)}\nwait 250\nstate\nsnap a\n",both(count(dict(a=1)),seq(lambda s:btn(s).split()[0],['Lasso'])))
+sc('pull-mouse',pull(RING,(RX,RY-70),cmd='m')+URU,both(ring('a',313,105),count(dict(a=1,b=0,c=1))))
+sc('pull-synth',SY+pull(RING,(RX,RY-70))+URU,both(ring('a',313,105),count(dict(a=1,b=0,c=1))))
+sc('pull-dash',D+pull(RING,(RX,RY-70))+URU,lambda r,o:noerr(o)+ex(len(inks(r,'a'))>18 and not inks(r,'b') and len(inks(r,'c'))==len(inks(r,'a')) and near(max(q['x1'] for q in inks(r,'a'))-min(q['x0'] for q in inks(r,'a')),210,7),str([len(inks(r,t)) for t in 'abc'])))
+sc('pull-full',FIT+MANY+pull(RING,(RX,RY-70))+URU,both(count(dict(a=105,b=104,c=105)),lambda r,o:ex(not any(q['y0']<600 for q in inks(r,'b')),'the wrong stroke went')))
+sc('pull-split',O2+dg('QaB',L2)+"view 1\n"+pull(RING,(RX,RY-70))+"snap a\n",ring('a',313,105),**two)
+sc('pull-off',FIT+pull(RING,(RX,RY-70),(RX,-60))+URU,lambda r,o:noerr(o)+ex(len(inks(r,'a'))==1 and not inks(r,'b') and len(inks(r,'c'))==1,str([len(inks(r,t)) for t in 'abc'])))
+sc('pull-next',pull(RING,(RX,RY-70))+"pen d:450,370 d:500,375 d:560,370\nwait 100\nsnap a\n"+U+"snap b\n",both(count(dict(a=2,b=1)),ring('b',313,105)))
+sc('pull-look',f"pendraw {RING}\nwait 1200\npendrag {AT(RX,RY-30)}\npendrag {AT(RX,RY-70)}\nwait 80\ngrab a\npenup {AT(RX,RY-70)}\nwait 120\ngrab b\n",lambda r,o:noerr(o)+ex(abs(dark(r/'a.png')-dark(r/'b.png'))<.12*dark(r/'b.png'),f"ink {dark(r/'a.png')} while pulling, {dark(r/'b.png')} after"))
 
