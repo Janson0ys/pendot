@@ -173,12 +173,14 @@ class Probe final:public QObject{
             auto *f=new Missing;f->setParent(qApp);f->from=dir+"/"+a[0]+".snb";f->to=f->from+".gone";f->once=c=="failopen";
             for(auto *w:QApplication::topLevelWidgets())if(w->inherits("MainWindow"))f->old<<w;
             qApp->installEventFilter(f);return 1;}
-        if(c=="title"){   // the messages Windows sends while the title bar is dragged to a place on the screen; "title G:x,y esc" gives up
-            const auto n=a[0].mid(2).split(',');const QPoint to(n[0].toInt(),n[1].toInt()),from=m->mapToGlobal(QPoint(300,-15)),was=m->pos();const HWND h=HWND(m->winId());
-            const double k=m->devicePixelRatio();SendMessageW(h,WM_ENTERSIZEMOVE,0,0);
-            for(int i=1;i<=6;++i){const QPoint now=from+(to-from)*i/6;fake={qRound(now.x()*k),qRound(now.y()*k)};m->move(was+now-from);RECT r;GetWindowRect(h,&r);SendMessageW(h,WM_MOVING,HTCAPTION,LPARAM(&r));QCoreApplication::processEvents();}
-            if(a.size()>1){m->move(was);RECT r;GetWindowRect(h,&r);SendMessageW(h,WM_MOVING,HTCAPTION,LPARAM(&r));}
-            SendMessageW(h,WM_EXITSIZEMOVE,0,0);return gap*4;}
+        if(c=="title"){   // the real Windows move loop with the pointer at a place on the screen, as after Alt+Space, M; "title G:x,y esc" gives up, "size" drags an edge instead
+            const auto n=a[0].mid(2).split(',');const double k=m->devicePixelRatio();const HWND h=HWND(m->winId());const QString how=a.value(1);
+            fake={qRound(n[0].toInt()*k),qRound(n[1].toInt()*k)};static int moving;static HHOOK hook;moving=0;
+            hook=SetWindowsHookExW(WH_CALLWNDPROC,[](int c,WPARAM w,LPARAM l)->LRESULT{if(c>=0&&reinterpret_cast<CWPSTRUCT*>(l)->message==WM_MOVING)++moving;return CallNextHookEx(hook,c,w,l);},nullptr,GetCurrentThreadId());
+            PostMessageW(h,WM_SYSCOMMAND,how=="size"?SC_SIZE:SC_MOVE,0);
+            for(int i=0;i<4;++i){PostMessageW(h,WM_KEYDOWN,VK_LEFT,0x014B0001);PostMessageW(h,WM_KEYUP,VK_LEFT,LPARAM(0xC14B0001));}
+            QTimer::singleShot(250,this,[this,h,how]{UnhookWindowsHookEx(hook);if(moving<1&&how!="size")log("  ERR the window did not move");const WPARAM key=how=="esc"?VK_ESCAPE:VK_RETURN;PostMessageW(h,WM_KEYDOWN,key,1);});
+            return gap*8;}
         if(c=="cover"){   // another program's window in front
             auto *w=new QWidget(nullptr,Qt::Window);w->setObjectName("QACover");w->setStyleSheet("background:#f3efe6");w->setGeometry(a[0].toInt(),a[1].toInt(),a[2].toInt(),a[3].toInt());w->show();w->raise();return gap*4;}
         if(c=="screen"){   // everything on the screen, the drag picture on top
