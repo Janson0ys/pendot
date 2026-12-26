@@ -134,11 +134,16 @@ sc('tear-small-right',O2+tear('QaB',GSR),lay(('*QaA',0,2/3),('*QaB',2/3,1)),**tw
 sc('tear-full',O2+"fire view.fullscreen\nwait 500\n"+tear('QaB','G:60,800'),lay(('*QaB',0,.5),('*QaA',.5,1)),**two)
 sc('tear-full-right',O2+"fire view.fullscreen\nwait 500\n"+tear('QaB','G:2500,800'),lay(('*QaA',0,.5),('*QaB',.5,1)),**two)
 sc('tear-full-middle',O2+"fire view.fullscreen\nwait 500\n"+tear('QaB','G:1280,800'),lambda r,o:noerr(o)+ex([(w['tabs'],w['full']) for w in wsets(o)[-1]['win']]==[('QaA|*QaB',True)],str(wsets(o)[-1]['win'])),**two)
-RIGHT="win 1280 31 1280 1409\nwait 200\n"
+RIGHT="win 1280 31 1280 1361\nwait 200\n"
 sc('tear-over',O2+RIGHT+tear('QaB','G:500,700'),lay(('*QaB',0,.5),('*QaA',.5,1)),**two)   # onto whatever other program is on the left
-sc('tear-over-rest',O2+"win 1707 31 853 1409\nwait 200\n"+tear('QaB','G:700,700'),lay(('*QaB',0,2/3),('*QaA',2/3,1)),**two)
+sc('tear-over-rest',O2+"win 1707 31 853 1361\nwait 200\n"+tear('QaB','G:700,700'),lay(('*QaB',0,2/3),('*QaA',2/3,1)),**two)
 sc('tear-over-free',O2+"win 1500 300 800 700\nwait 200\nwindows\n"+tear('QaB','G:300,700'),both(lay(('*QaB',0,.5),('*QaA',)),lambda r,o:ex([(w['x'],w['w'],w['h']) for w in wsets(o)[0]['win']]==[(w['x'],w['w'],w['h']) for w in wsets(o)[-1]['win'] if w['tabs']=='*QaA'],'the first window moved')),**two)
 sc('tear-cancel',O2+RIGHT+tear('QaB','G:1900,700'),lay(('QaA|*QaB',.5,1)),**two)
+def stay(*want): return lambda r,o:noerr(o)+ex([w['tabs'] for w in wsets(o)[-1]['win']]==list(want),str([w['tabs'] for w in wsets(o)[-1]['win']]))
+# a tab nudged along its own strip stays, however near the edge of the screen that strip is
+sc('tear-nudge',O2+"max\nwait 300\npen t:QaA W:200,60\nwait 900\nwindows\n",stay('*QaA|QaB'),**two); sc('tear-nudge-full',O2+"fire view.fullscreen\nwait 500\npen t:QaB W:30,58\nwait 900\nwindows\n",stay('QaA|*QaB'),**two)
+sc('tear-nudge-name',O2+"max\nwait 300\npen n: W:600,24\nwait 900\nwindows\n",stay('QaA|*QaB'),**two)
+sc('tear-max-edge',O2+"max\nwait 300\n"+tear('QaB','G:60,800'),lay(('*QaB',0,.5),('*QaA',.5,1)),**two)
 sc('tear-esc',O2+f"pendown t:QaB\npendrag {GL}\nkey Escape\npenup {GL}\nwait 500\nwindows\n",lay(('QaA|*QaB',)),**two)
 sc('tear-tap',O2+"pen t:QaA\nwait 300\nstate\npen t:QaB W:1595,64\nwait 300\nstate\n",tabs('*QaA|QaB','QaA|*QaB'),**two)
 sc('tear-close-button',O2+f"pen W:1125,60 {GL}\nwait 300\nstate\n",tabs('QaA|*QaB'),**two); sc('tear-close-click',O2+"pen W:1125,60\nwait 500\nstate\n",tabs('*QaB'),**two)
@@ -156,6 +161,9 @@ sc('join',AB+"use QaB\n"+name('G:1900,700'),both(lay(('QaA|*QaB','max')),act('Qa
 sc('join-whole',AB+"use QaB\n"+name(HALL),lambda r,o:lay((wsets(o)[-1]['win'][0]['tabs'],'max'))(r,o)+ex(sorted(wsets(o)[-1]['win'][0]['tabs'].split('|'))==['*QaB','QaA'],'tabs'),**two)
 sc('join-free',AB+"use QaB\nwin 100 200 700 600\nwait 200\n"+name('G:1900,700'),lay(('QaA|*QaB',.5,1)),**two)
 sc('join-tab',O3+tear('QaC',GL)+"use QaB\n"+tear('QaB','G:600,700'),lay(('QaC|*QaB',0,.5),('*QaA',.5,1)),**three)
+# what is in front counts, not what lies behind it
+sc('join-behind',AB+"use QaB\nwin 1500 200 800 700\nwait 200\n"+name('G:1900,600'),lay(('*QaA',.5,1),('*QaB',)),**two)
+sc('join-covered',O3+tear('QaC',GL)+"cover 0 0 1280 1392\nuse QaB\n"+tear('QaB','G:600,700'),stay('*QaB','*QaA','*QaC'),**three)
 sc('swap',AB+"use QaB\n"+name(HR),lay(('*QaA',0,.5),('*QaB',.5,1)),**two); sc('resize',AB+"use QaB\n"+name(HBL),lay(('*QaB',0,2/3),('*QaA',2/3,1)),**two)
 sc('tear-again',O2+(tear('QaB',GL)+"use QaB\n"+name('G:1900,700'))*4,lay(('QaA|*QaB','max')),**two)
 # nothing gets lost on the way
@@ -163,6 +171,12 @@ FITW="fire zoom.fit_width\nwait 200\n"
 def at0(r,tag,book): return sorted(round(q['x0'],-1) for q in inks(r,tag,book))
 sc('tear-ink',FITW+O2+FITW+"pen d:400,300 d:440,310\nwait 150\n"+tear('QaB',GL)+"use QaB\n"+FITW+"pen d:300,400 d:340,410\nuse QaA\n"+FITW+"pen d:500,400 d:540,410\nwait 150\nsnap a\nuse QaB\nsnap b\n",both(lay(('*QaB',0,.5),('*QaA',.5,1)),lambda r,o:ex(at0(r,'b','QaB')==[300,400] and at0(r,'b','QaA')==[500],f"QaB {at0(r,'b','QaB')} QaA {at0(r,'b','QaA')}")),**two)
 sc('join-ink',AB+"use QaB\n"+FITW+"pen d:300,400 d:340,410\nwait 150\n"+name('G:1900,700')+FITW+"pen d:300,300 d:340,310\nwait 150\nsnap a\n",both(lay(('QaA|*QaB','max')),lambda r,o:ex([round(q['y0'],-1) for q in inks(r,'a','QaB')]==[400,300] and not inks(r,'a','QaA'),str(inks(r,'a','QaB'))[:200])),**two)
+# whatever goes wrong, the note is open once, in the window it came from
+def kept(xs,*want): return lambda r,o:ex([w['tabs'] for w in wsets(o)[-1]['win']]==list(want),str([w['tabs'] for w in wsets(o)[-1]['win']]))+ex(not wsets(o)[-1]['hidden'],'hidden window')+ex(at0(r,'a','QaB')==xs,f"ink {at0(r,'a','QaB')}")
+INKB=O2+FITW+"pen d:300,400 d:340,410\nwait 150\n"
+sc('tear-readonly',INKB+f"readonly QaB 1\npen t:QaB {GL}\nwait 900\nstate\ndialog OK\nwait 500\nreadonly QaB 0\nwindows\nfire file.save\nwait 400\nsnap a\n",kept([300],'QaA|*QaB'),**two)
+sc('tear-fail',INKB+"failopen QaB\n"+tear('QaB',GL)+"wait 500\nwindows\nstate\npen d:500,300 d:540,310\nwait 150\nfire file.save\nwait 400\nsnap a\n",both(kept([300,500],'QaA|*QaB'),lambda r,o:ex('放回原窗口' in o,'nothing said')),**two)
+sc('tear-gone',O2+"vanish QaB\n"+tear('QaB',GL)+"wait 900\nwindows\nstate\n",lambda r,o:ex([w['tabs'] for w in wsets(o)[-1]['win']]==['*QaA'],str(wsets(o)[-1]['win']))+ex('未能全部恢复' in o,'nothing said'),**two)
 sc('tear-pens',AB+"use QaB\npencolor 0\nuse QaA\npencolor 1\nfire tool.marker\nuse QaB\nwindows\nstate\n",lambda r,o:noerr(o)+ex([(w['tabs'],w['pen']) for w in wsets(o)[-1]['win']]==[('*QaB','#ff0000'),('*QaA','#0000ff')] and btn(states(o)[-1])=='Pen Tool',str([(w['tabs'],w['pen']) for w in wsets(o)[-1]['win']])),**two)
 sc('tear-page',O2+"page 2\nwait 300\n"+tear('QaB',GL)+"use QaB\nstate\n",lambda r,o:noerr(o)+ex(float(re.search(r'pan=\S+?,(\S+)',states(o)[-1]).group(1))>1900,'lost the page: '+states(o)[-1][:160]),**two)
 sc('tear-canvas',"fire file.new_edgeless\nwait 900\nnonative\npen w:.3,.5 w:.5,.55\nwait 200\n"+f"pen n: {GL}\nwait 900\ndialogtext QaZ.snb\ndialog Save\nwait 900\nwindows\n",lay(('*QaZ',0,.5),('*QaA',.5,1)))
@@ -214,7 +228,7 @@ sc('dash-narrow',"win 60 60 760 900\nwait 200\ngrab a\nwin 60 60 900 900\nwait 2
 def px(f,x,y): from_=__import__('PIL.Image').Image.open(f).convert('RGB');return '#%02x%02x%02x'%from_.getpixel((x,y))
 def dark(f): i=__import__('PIL.Image').Image.open(f).convert('L');w,h=i.size;return sum(1 for v in i.crop((int(w*.19),int(h*.45),int(w*.71),int(h*.62))).getdata() if v<90)
 def look(bar,line): return lambda r,o:(lambda got:noerr(o)+ex(got==(bar,bar,line),str(got)))((px(r/'a.png',400,20),px(r/'b.png',1500,90),px(r/'b.png',60,181)))
-LK=O2+"grab a\npen t:QaB W:961,180\nwait 1500\ngrab b\n"
+LK=O2+"grab a\n"+IN2[len(O2):]+"wait 1500\ngrab b\n"
 sc('look-light',LK,look('#d9dce1','#1a73e8'),**two); sc('look-dark',"scheme dark\n"+LK,look('#141517','#8ab4f8'),dark=True,**two)
 sc('dark-write',"scheme dark\n"+B+D+f"pen {DP}\n"+K+W+"snap a\n",both(count(dict(a=12)),seq(pc,['#ff7755'])),dark=True)
 # shapes: the mode

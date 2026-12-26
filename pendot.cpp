@@ -172,6 +172,9 @@ static QAction *action(QWidget *win,const char *id) {
     return nullptr;
 }
 static bool runAction(QWidget *win,const char *id) {
+    // The same QAction is attached to every notebook window.
+    auto *active=QApplication::activeWindow();
+    if(active && active!=win && active->inherits("MainWindow"))return false;
     auto *a=action(win,id);
     if (!a || !a->isEnabled()) return false;
     a->trigger();return true;
@@ -425,20 +428,26 @@ public:
 };
 #include "selection.h"
 #include "memory.h"
+#include "transfer.h"
 class Watcher final : public QObject {
     Board board;
 public:
-    Watcher() { QCoreApplication::instance()->installEventFilter(this); }
+    Watcher() {
+        QCoreApplication::instance()->installEventFilter(this);
+        connect(qApp,&QCoreApplication::aboutToQuit,this,&WindowRouter::shutdown);
+    }
     bool eventFilter(QObject *obj,QEvent *e) override {
+        if(WindowRouter::watch(obj,e))return true;
         Theme::watch(obj,e);
         if (TabDrag::filter(e)||DrawBar::escape(obj,e)||handleSideKey(obj,e)||board.handle(obj,e))return true;
         if(e->type()==QEvent::Show && obj->isWidgetType() && obj->inherits("MainWindow")) {
             auto *w=static_cast<QWidget*>(obj);
             if(!w->findChild<QObject*>("PenDotWindowMemory",Qt::FindDirectChildrenOnly))new WindowMemory(w);
             installSwitch(w);
+            TabDrag::install(w);
         }
-        if(e->type()==QEvent::Show && obj->inherits("TabBar") && !obj->findChild<QObject*>("PenDotTabDrag",Qt::FindDirectChildrenOnly))
-            if(auto *bar=qobject_cast<QTabBar*>(obj))new TabDrag(bar);
+        if(e->type()==QEvent::Show && obj->isWidgetType() && obj->inherits("TabBar"))
+            TabDrag::install(static_cast<QWidget*>(obj)->window());
         if (e->type()==QEvent::Polish || e->type()==QEvent::Show) {
             if (obj->isWidgetType() && obj->inherits("DocumentViewport")) {
                 auto *v=static_cast<QWidget*>(obj);

@@ -2,6 +2,9 @@
 #include <QTabBar>
 #include <QSplitter>
 
+static QList<QWidget*> noteWindows();   // includes windows temporarily hidden by the shelf
+static bool creatingNoteWindow();
+
 static QString tabTitle(QTabBar *bar, int i) {
     QString t=bar->tabText(i);
     return t.startsWith("* ")?t.mid(2):t;
@@ -78,6 +81,8 @@ class PaneMemory final : public QObject {
         if(QApplication::activeModalWidget()||QApplication::activePopupWidget())return;
         if(bar->currentIndex()!=li && bar->currentIndex()!=ri)return;
         const bool focusLeft=prefs.value("panes/activeLeft",false).toBool();
+        // The host dispatches focus_left_pane to the active window. Wait for activation.
+        if(focusLeft && !w->isActiveWindow() && noteWindows().size()>1)return;
         const double ratio=qBound(.10,prefs.value("panes/ratio",.5).toDouble(),.90);
         bar->setCurrentIndex(li);
         if(!QMetaObject::invokeMethod(bar,"splitRequested",Qt::DirectConnection,Q_ARG(int,ri)))return;
@@ -117,14 +122,20 @@ public:
 class WindowMemory final:public QObject {
     QWidget *w;
     QTimer timer;
-    bool ready=false;
+    bool ready=false,canRestore=true;
+    bool alone()const{
+        if(creatingNoteWindow())return false;
+        const auto windows=noteWindows();
+        return windows.size()==1 && windows.first()==w;
+    }
     void record(){
-        if(!ready||w->isMinimized()||!w->isVisible())return;
+        if(!ready||w->isMinimized()||!w->isVisible()||!alone())return;
         QSettings s(preferencesPath(),QSettings::IniFormat);
         s.setValue("window/geometry",w->saveGeometry());
         if(!w->isFullScreen() && !w->isMaximized())s.setValue("window/client",w->geometry());
         s.setValue("window/full",w->isFullScreen());
         s.setValue("window/maximized",w->isMaximized());
+        canRestore=true;
     }
 public:
     explicit WindowMemory(QWidget* win):QObject(win),w(win){
@@ -137,7 +148,11 @@ public:
     }
     void restoreWindow(){
         timer.stop();ready=false;
+        // A torn-off window already has a destination. Never replay an older
+        // single-window position over it, even on a later return from the shelf.
+        if(!canRestore || !alone()){canRestore=false;ready=true;return;}
         QTimer::singleShot(0,this,[this]{
+            if(!alone()){canRestore=false;ready=true;return;}
             QSettings settings(preferencesPath(),QSettings::IniFormat);
             auto blob=settings.value("window/geometry").toByteArray();
             if(!blob.isEmpty())w->restoreGeometry(blob);
@@ -157,8 +172,10 @@ public:
         if(e->type()==QEvent::Show && ready){restoreWindow();return false;}
         if(!ready)return false;
         if(e->type()==QEvent::Close || e->type()==QEvent::Hide)record();
-        else if(e->type()==QEvent::Resize||e->type()==QEvent::Move||e->type()==QEvent::WindowStateChange)
-            timer.start();
+        else if(e->type()==QEvent::Resize||e->type()==QEvent::Move||e->type()==QEvent::WindowStateChange){
+            if(alone())timer.start();
+            else{timer.stop();canRestore=false;}
+        }
         return false;
     }
 };
@@ -167,7 +184,6 @@ static void attachView(QWidget *v){
     if(!w->inherits("MainWindow"))return;
     installSwitch(w);
     Selection::of(v);
-    RecentNotes::shown(v);
 }
 static bool handleSideKey(QObject *obj,QEvent *e) {
     if(e->type()!=QEvent::KeyPress&&e->type()!=QEvent::ShortcutOverride)return false;
