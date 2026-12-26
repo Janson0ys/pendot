@@ -11,7 +11,7 @@ def pages(r,tag,book='QaA'):
         for l in p['layers']:
             for s in l['strokes']:
                 xs=[a['x'] for a in s['points']];ys=[a['y'] for a in s['points']]
-                k.append(dict(c=s['color'],n=len(xs),x0=min(xs),x1=max(xs),y0=min(ys),y1=max(ys),cx=(min(xs)+max(xs))/2,cy=(min(ys)+max(ys))/2))
+                k.append(dict(c=s['color'],n=len(xs),x0=min(xs),x1=max(xs),y0=min(ys),y1=max(ys),cx=(min(xs)+max(xs))/2,cy=(min(ys)+max(ys))/2,xy=list(zip(xs,ys)),p=[a.get('p',1) for a in s['points']]))
         out.append(dict(obj=o,ink=k,uuid=x))
     return out
 def states(log): return [l[8:] for l in log.split('\n') if l.startswith('  state ')]

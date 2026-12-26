@@ -104,6 +104,9 @@ class Probe final:public QObject{
         {auto l=views();if(l.size()==2)s<<QString("active=")+(l[0]->parentWidget()->styleSheet().contains("solid transparent")?"R":"L");}
         for(auto *d:m->findChildren<QWidget*>("PenDotDrop"))if(d->isVisible())s<<"drop";
         if(auto *cb=m->findChild<QCheckBox*>("PenDotInclude"))s<<"include="+QString::number(cb->isChecked())+(cb->isVisible()?"":"(hidden)");
+        if(auto *b=m->findChild<QAbstractButton*>("PenDotShape"))s<<"shape="+QString::number(b->isChecked())+(b->isVisible()?"":"(hidden)");
+        for(auto *w:QApplication::allWidgets())if(w->objectName()=="PenDotShapeBar"&&w->isVisible()&&(w->window()==m||w->window()->parentWidget()==m)){
+            const auto o=w->mapTo(m,QPoint());s<<QString("bar=%1,%2,%3x%4").arg(o.x()).arg(o.y()).arg(w->width()).arg(w->height());}
         if(auto *l=m->findChild<QLabel*>("PenDotMessage");l&&l->isVisible())s<<"toast="+l->text();
         for(auto *w:QApplication::topLevelWidgets())if(w->inherits("QTipLabel")&&w->isVisible())s<<"tip="+static_cast<QLabel*>(w)->text();
         for(auto *b:m->findChildren<QTabBar*>())if(b->inherits("TabBar")&&b->count()){QStringList t;for(int k=0;k<b->count();k++)t<<(k==b->currentIndex()?"*":"")+b->tabText(k);s<<"tabs["+t.join("|")+"]";}
@@ -146,6 +149,16 @@ class Probe final:public QObject{
         if(c=="hover"||c=="penhover"||c=="pendown"||c=="penup"||c=="pendrag"||c=="mdown"||c=="mup"||c=="mdrag"){
             QWidget *w=nullptr;auto p=place(a[0],w);if(!w){log("  ERR");return gap;}
             raw(w,p,c.endsWith("down")?1:c.endsWith("up")?2:c.endsWith("drag")?3:0,c.startsWith("pen"));return gap;}
+        if(c=="pendraw"||c=="mdraw"){ // a path without lifting at its end
+            QWidget *w=nullptr;QList<QPointF> p;for(auto &t:a)p<<place(t,w);if(!w){log("  ERR no target");return gap;}
+            const bool isPen=c.startsWith("pen");
+            raw(w,p[0],0,isPen);raw(w,p[0],1,isPen);
+            for(int i=1;i<p.size();++i)for(int s=1;s<=4;++s)raw(w,p[i-1]+(p[i]-p[i-1])*(s/4.),3,isPen);
+            return gap;}
+        if(c=="hit"){ // a button by its object name
+            for(auto *x:QApplication::allWidgets())if(auto *b=qobject_cast<QAbstractButton*>(x);b&&b->objectName()==a[0]&&(!m||b->window()==m||b->window()->parentWidget()==m)){
+                if(!b->isVisible())log("  ERR hidden "+a[0]);else b->click();return gap;}
+            log("  ERR no "+a[0]);return gap;}
         if(c=="rect"||c=="penrect"){ // loop around doc box x y w h
             double x=a[0].toDouble(),y=a[1].toDouble(),w=a[2].toDouble(),h=a[3].toDouble();
             auto t=[](double x,double y){return QString("d:%1,%2").arg(x).arg(y);};
