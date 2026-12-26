@@ -1,0 +1,35 @@
+# Local SDK, generated files and runtime state
+/sdk/
+*.moc
+/StartDot.build.cs
+/trial.exe
+*.ini
+*.log
+*.out
+*.err
+*.status
+*.origin
+*.dt
+*.bak
+*.swap
+*.stage
+/last-canvas.txt
+/qa-status.txt
+__pycache__/
+
+# Private notes and generated fixtures
+*.snb/
+*.snb
+*.pdf
+/Board/*
+/Select/*
+!/Board/book.py
+!/Board/check.py
+!/Board/profile.py
+!/Board/verify.cpp
+!/Board/verify.json
+!/Select/book.py
+!/Select/check.py
+!/Select/profile.py
+!/Select/verify.cpp
+!/Select/verify.json
