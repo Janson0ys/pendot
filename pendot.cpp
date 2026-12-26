@@ -342,8 +342,8 @@ protected:
             p.setOpacity(.8);p.drawPixmap(pos,preview);p.setOpacity(1);
             p.setPen(QPen(QColor(26,115,232),1));p.drawRect(QRect(pos,preview.size()));
         }
-        const auto msg=placing?QStringLiteral("点一下放置图片   ·   第 1 键或 Esc 取消"):
-                               QStringLiteral("拖动框选截图   ·   第 1 键或 Esc 取消");
+        const auto msg=placing?QStringLiteral("点一下放置图片 · 第 1 键或 Esc 取消"):
+                               QStringLiteral("拖动框选截图 · 第 1 键或 Esc 取消");
         QRect label((width()-330)/2,14,330,32);
         if(here.y()<62)label.moveBottom(height()-14);
         p.setPen(Qt::NoPen);p.setBrush(QColor(41,41,43,228));p.drawRoundedRect(label,8,8);

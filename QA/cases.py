@@ -171,7 +171,7 @@ sc('dash-pages',FAR+D+"pen d:300,1060 d:300,1240\nwait 100\nsnap a\n"+U+"snap b\
 sc('dash-image',"fire zoom.fit\nwait 200\n"+D+"pen d:200,500 d:300,500\nfire tool.lasso\nwait 100\npen d:167,95\nwait 300\n"+COPY+"pen d:400,600\nwait 250\nsnap a\n"+U+"snap b\n"+U+"snap c\n",both(count(dict(a=5,b=5,c=0)),lambda r,o:ex([len(imgs(r,t)) for t in 'abc']==[1,0,0],'pictures')))
 sc('dash-canvas',"fire file.new_edgeless\nwait 900\n"+D+"pen w:.2,.5 w:.7,.55\nwait 200\ngrab a\n"+U+"wait 100\ngrab b\n",lambda r,o:noerr(o)+ex(dark(r/'a.png')>300 and dark(r/'b.png')<20,f"ink {dark(r/'a.png')} then {dark(r/'b.png')}"))
 sc('dash-split',O2+dg('QaB',L2)+"view 0\n"+D+"pen d:200,300 d:260,300\nview 1\npen d:200,300 d:300,300\nwait 100\nsnap a\nfire view.focus_left_pane\nsnap a2\nfire view.focus_right_pane\nwait 60\n"+U+"snap b\nfire view.focus_left_pane\nsnap b2\n"+U+"snap c2\n",both(count(dict(a=5,b=0)),count(dict(a2=3,b2=3,c2=0),0,'QaB')),**two)
-sc('dash-narrow',"win 60 60 760 900\nwait 200\ngrab a\nwin 60 60 900 900\nwait 200\n"+D+"state\n",lambda r,o:noerr(o)+ex('toast=虚线' in states(o)[-1],'no switch'))
+sc('dash-narrow',"win 60 60 760 900\nwait 200\ngrab a\nwin 60 60 900 900\nwait 200\n"+D+"click 虚线\nclick 实线\n",lambda r,o:noerr(o))
 # colours
 def px(f,x,y): from_=__import__('PIL.Image').Image.open(f).convert('RGB');return '#%02x%02x%02x'%from_.getpixel((x,y))
 def dark(f): i=__import__('PIL.Image').Image.open(f).convert('L');w,h=i.size;return sum(1 for v in i.crop((int(w*.19),int(h*.45),int(w*.71),int(h*.62))).getdata() if v<90)
@@ -264,7 +264,7 @@ sc('hold-synth',SY+hold(RING)+URU,both(oval('a',300,350,70,70,4),count(dict(a=1,
 # shapes: the strip gives way
 def bar(s): m=re.search(r'bar=(\d+),(\d+),(\d+)x(\d+)',s);return m and tuple(map(int,m.groups()))
 sc('shape-bar-drag',O2+dg('QaB',L2)+SH+"state\npendown t:QaB\npendrag W:450,180\nwait 150\nstate\npenup W:450,600\nwait 400\nstate\n",lambda r,o:noerr(o)+ex([(bool(bar(s)),'shape=1' in s) for s in states(o)][-3:]==[(True,True),(False,True),(True,True)],str([(bar(s),'shape=1' in s) for s in states(o)])),**two)
-sc('shape-bar-gap',O2+SH+"state\n"+SH+dg('QaB',L2)+SH+"state\n",lambda r,o:(lambda a,b:noerr(o)+ex(a and b and b[1]-a[1]==3 and a[2:]==b[2:]==(322,42),f'{a} then {b}'))(*[bar(s) for s in states(o) if 'shape=1' in s]),**two)
+sc('shape-bar-gap',O2+SH+"state\n"+SH+dg('QaB',L2)+SH+"state\n",lambda r,o:(lambda a,b:noerr(o)+ex(a and b and b[1]-a[1]==3 and a[2:]==b[2:]==(298,42),f'{a} then {b}'))(*[bar(s) for s in states(o) if 'shape=1' in s]),**two)
 # shapes: the page moves under the pen
 sc('hold-scroll',f"pendraw {RING}\nwait 450\nwheel -240\nwait 1200\npenup {last(RING)}\nwait 150\nsnap a\n",boxed('a',230,277,369,421,1,4))
 sc('hold-scroll-early',f"pendraw {RING}\nwait 100\nwheel -240\nwait 1300\npenup {last(RING)}\nwait 150\nsnap a\n",boxed('a',230,277,369,421,1,4))

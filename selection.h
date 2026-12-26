@@ -3,9 +3,6 @@
 #include <QHBoxLayout>
 #include <QMenu>
 #include <QLabel>
-#include <QJsonDocument>
-#include <QJsonArray>
-#include <QJsonObject>
 #include <QSettings>
 #include <QContextMenuEvent>
 #include <QStackedWidget>
@@ -13,7 +10,6 @@
 #include <QScopedValueRollback>
 #include <QApplication>
 #include <QFileInfo>
-#include <QStyle>
 #include <QRegularExpression>
 #include <QPushButton>
 #include "theme.h"
@@ -143,7 +139,6 @@ static void installSwitch(QWidget *win) {
     if(!dashed)return;
     dashed->setToolTip(QStringLiteral("点一下切换实线和虚线。钢笔、荧光笔、直线和图形都有效。"));
     dashed->setAccessibleName(QStringLiteral("虚线"));
-    QObject::connect(dashed,&QCheckBox::toggled,dashed,[win](bool on){toast(win,on?QStringLiteral("虚线"):QStringLiteral("实线"));});
     new UndoLines(win,bar);
     for(auto *b:bar->findChildren<QAbstractButton*>())
         if(b->inherits("ToggleButton") && b->toolTip().endsWith("(/)") && bar->layout()->indexOf(b)>=0){

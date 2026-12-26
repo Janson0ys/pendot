@@ -1,5 +1,4 @@
 #pragma once
-#include <QPainterPath>
 
 // Drag a tab to see two notes side by side. SpeedyNote can split by itself, but only
 // from a right-click menu and only to the right.

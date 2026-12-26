@@ -38,7 +38,7 @@ inline QByteArray source(const QString &name){
     return {};
 }
 
-inline void set(QAbstractButton *button,const QString &name,bool dark,const QString &fallback,const QString &label={}){
+inline void set(QAbstractButton *button,const QString &name,bool dark,const QString &fallback){
     auto svg=source(name);
     if(dark)svg.replace("#000000","#FFFFFF");
     if(name=="hold" && !button->isChecked())svg.replace("stroke-width=",R"(stroke-opacity="0.5" stroke-width=)");
@@ -57,8 +57,6 @@ inline void set(QAbstractButton *button,const QString &name,bool dark,const QStr
     }
     button->setIconSize(size);
     button->setIcon(icon);
-    button->setText(icon.isNull()?fallback:label);
-    if(auto *tool=qobject_cast<QToolButton*>(button))
-        tool->setToolButtonStyle(icon.isNull()?Qt::ToolButtonTextOnly:label.isEmpty()?Qt::ToolButtonIconOnly:Qt::ToolButtonTextBesideIcon);
+    button->setText(icon.isNull()?fallback:QString());
 }
 }
