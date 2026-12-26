@@ -1,5 +1,6 @@
 """Fingerprint of the real SpeedyNote's settings and library, to prove that a test run left them alone."""
 import hashlib,os,pathlib,winreg
+COPY='SpeedyNQB' if '.claude' in pathlib.Path(__file__).resolve().parts else 'SpeedyNQA'   # worktrees test beside the main folder
 def real():
     out={}
     def walk(path):

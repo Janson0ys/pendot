@@ -11,7 +11,7 @@
 - 打开笔记：`Library::prepareOpen` → 对 `Launcher` 调 `notebookSelected(QString)`。已经开着的笔记不要动它的文件，直接调，`routing.h` 会把那个窗口提到前面。
 - 导出：对 `StarredView` 调 `exportToPdfRequested(QStringList)`、`exportToSnbxRequested(QStringList)`。开着而且有改动的先保存。
 - 返回：`Launcher` 的 `returnToMainWindowRequested()`。
-- 书库目录：`preferences.ini` 的 `shelf/root`，没有就是 `D:\SpeedyNotes`，没有 D 盘用「文档」里的 `SpeedyNotes`。环境变量 `SN_PENDOT_LIBRARY` 优先，测试用。设过的目录现在找不到（硬盘没接上），显示「找不到书库 …」，不能写，也不能另建一个空的。
+- 书库目录：`preferences.ini` 的 `shelf/root`，没有就是 `D:\SpeedyNotes`，没有 D 盘用「文档」里的 `SpeedyNotes`。环境变量 `SN_PENDOT_LIBRARY` 优先，测试用。`shelf/root` 设过、现在却找不到（硬盘没接上），显示「找不到书库 …」，不能写，也不能另建一个空的。
 - 扫描和画封面都在工作线程，结果回主线程时先核对是不是最新一次。书架显示、窗口激活、每次操作以后重新扫描，保持滚动位置、选中项、当前文件夹。
 
 ## 动文件之前先关笔记
@@ -20,22 +20,23 @@
 ## 画面
 从左到右、从上到下照画稿。对象名供测试用，必须照写。
 
-**左栏**：图标和「圆点书架」；`PenDotShelf.back` 返回笔记（有开着的笔记时才出现）；导航 `PenDotShelf.nav.all`（书架）、`.recent`（最近打开）、`.starred`（收藏）、`.pdf`（PDF）、`.outside`（书库外，有才出现，带数量）；文件夹树 `PenDotShelf.tree`；`PenDotShelf.nav.trash` 回收站；`PenDotShelf.root` 书库路径，点开菜单：在文件管理器中打开、换一个文件夹…、换回原来的书架。
+**左栏**：图标和「圆点书架」；`PenDotShelf.back` 返回笔记（有开着的笔记时才出现）；导航 `PenDotShelf.nav.all`（书架）、`.recent`（最近打开）、`.starred`（收藏）、`.pdf`（PDF）、`.outside`（书库外，有才出现，带数量）；文件夹树 `PenDotShelf.tree`（`QTreeView` 或它的子类，节点文字就是文件夹名）；`PenDotShelf.nav.trash` 回收站；`PenDotShelf.root` 书库路径，点开菜单：在文件管理器中打开、换一个文件夹…、换回原来的书架。
 
-**顶栏**：后退 `PenDotShelf.prev`、前进 `PenDotShelf.next`；当前位置，进了文件夹是一级一级可点的路径；`PenDotShelf.search`、`PenDotShelf.newFolder`、`PenDotShelf.import`、`PenDotShelf.newNote`。窄了先把按钮收成图标，再收窄搜索框。
+**顶栏**：后退 `PenDotShelf.prev`、前进 `PenDotShelf.next`；当前位置，进了文件夹是一级一级可点的路径（`PenDotShelf.crumb.0` 是「书架」，`.1` 起是各级文件夹）；`PenDotShelf.search`、`PenDotShelf.newFolder`、`PenDotShelf.import`、`PenDotShelf.newNote`。窄了先把按钮收成图标，再收窄搜索框。
 
 **二级栏**：数量；`PenDotShelf.sort`（修改时间、打开时间、名字、页数；再选一次同一项就反过来）、`PenDotShelf.select`、`PenDotShelf.grid`、`PenDotShelf.list`。多选时整条换成：「已选 3 项」、全选、移动到…、收藏、导出、删除、完成（`PenDotShelf.batch.all`、`.move`、`.star`、`.export`、`.remove`、`.done`）。
 
 **内容** `PenDotShelf.canvas`：自己画，只画看得见的。
 - 书架首页：继续写（最近打开的，最多 4 张，每张不窄于 380，放不下就少放）→ 文件夹 → 没进文件夹的笔记。进了文件夹：子文件夹 → 里面的笔记，没有「继续写」。继续写里包括书库外的。
 - 最近打开、收藏、PDF、书库外、搜索结果：平铺，每本第三行写所在文件夹。最近打开固定按时间排。
+- 排序时文件夹总在前面，按名字；名字用中文 `QCollator`，数字按大小。
 - 列表：每行 44 高，书脊色、名字、文件夹、页数、修改时间、星。
 - 封面用 `Shelf::cover`，按屏幕缩放倍率取，不能发糊；还没画好时先是白纸加书脊，不转圈。损坏的写「打不开」，不能打开，只能在文件管理器中显示和删除。
 - 笔记封面右上角：鼠标移上去出现星（收藏了的一直在名字右边）；名字右边移上去出现「⋯」。PDF 封面右上角小字 PDF。
 - 时间写法：刚刚、12 分钟前、今天 22:10、昨天 22:10、前天、5 天前、12 月 3 日、2025 年 12 月 3 日。
 - 空的时候：一句话加该用的按钮。书架首页是空的而有书库外的笔记时，写「另有 11 本放在别的文件夹里」，加「去看看」。
 
-`PenDotShelf.canvas` 上给测试用的两个 `Q_INVOKABLE`：`QStringList items()` 按画面顺序列出 `recent:名字`、`folder:名字`、`note:名字`、`trash:名字`；`QRect itemRect(QString)` 给出它在 canvas 里的位置（滚出去的也给）。
+`PenDotShelf.canvas` 上给测试用的三个 `Q_INVOKABLE`：`QStringList items()` 按画面顺序列出 `recent:名字`、`folder:名字`、`note:名字`、`trash:名字`；`QStringList picked()` 列出选中的；`QRect itemRect(QString)` 给出它在 canvas 里的位置（滚出去的也给），`star:名字`、`more:名字` 给出星和「⋯」能点的范围。
 
 ## 操作
 **点**：单击打开笔记或进文件夹。右键或「⋯」出菜单。按住不动 0.5 秒进多选并选中它。按 Ctrl 点也是选中。多选时单击是选中或取消。
@@ -55,7 +56,7 @@
 **新建文件夹、改名**（`PenDotName`，`.name`、`.ok`）：新建时可以选颜色。名字不合格就在框下面写原因，不关对话框。
 **移动到**（`PenDotMove`，`.tree`、`.ok`）：文件夹树，最上面是「书架」，可以在里面新建文件夹。不能选的变灰。
 **导入** 菜单：PDF…（能选多个）；SNBX 笔记包…（发 `FloatingActionButton` 的 `importPackage()`，`BatchImportDialog` 出现时把目标文件夹填成当前文件夹）。导入一个 PDF 就直接打开，多个就留在书架上并提示数量。
-**删除**：笔记不确认，直接进回收站，提示条带「撤销」（`PenDotShelf.toast`、`PenDotShelf.undo`）。文件夹里有东西时先问「「电路」和里面的 6 本笔记会一起移进回收站」。「彻底删除」和「清空回收站」必须问，写明「找不回来」，默认按钮是取消。
+**删除**：笔记不确认，直接进回收站，提示条带「撤销」（`PenDotShelf.toast`、`PenDotShelf.undo`）。文件夹里有东西时先问「「电路」和里面的 6 本笔记会一起移进回收站」。「彻底删除」和「清空回收站」必须问，写明「找不回来」，默认按钮是取消。这几个确认框都叫 `PenDotAsk`，确认按钮 `PenDotAsk.ok`。
 **移动、改名、副本** 成功也用提示条说一句；移动也能撤销（移回去）。
 **慢的操作**（复制、导入、跨盘移进来）在工作线程做，期间提示条写「正在复制…」，别的文件操作不能点，书架还能滚动。关窗口要等它做完。
 

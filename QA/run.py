@@ -1,6 +1,8 @@
 """run.py <slot 1-6> <name> [scriptfile] : run one scripted scenario in a renamed SpeedyNote on an invisible window station."""
 import ctypes as C,ctypes.wintypes as W,sys,os,time,json,uuid,shutil,pathlib,subprocess
 Q=pathlib.Path(__file__).resolve().parent;SRC=Q.parent
+from guard import COPY
+from shelflib import library
 u=C.WinDLL('user32',use_last_error=True);k=C.WinDLL('kernel32',use_last_error=True)
 u.CreateWindowStationW.restype=C.c_void_p;u.CreateWindowStationW.argtypes=[W.LPCWSTR,W.DWORD,W.DWORD,C.c_void_p]
 u.CreateDesktopW.restype=C.c_void_p;u.CreateDesktopW.argtypes=[W.LPCWSTR,C.c_void_p,C.c_void_p,W.DWORD,W.DWORD,C.c_void_p]
@@ -30,30 +32,31 @@ def book(dst,name,pages=3,image=True,lines=True,mode='paged'):
         p.update(uuid=x,pageIndex=n,objects=o,layers=[dict(name='Layer 1',id=uid(),strokes=st)])
         (dst/'pages'/(x+'.json')).write_text(json.dumps(p),'utf8')
     (dst/'document.json').write_text(json.dumps(d),'utf8')
-def run(slot,name,script,books=('QaA',),plug=None,timeout=75,prefs=None,env=None,nowait=False,args=None,keep=False,reg=None):
+def run(slot,name,script,books=('QaA',),plug=None,timeout=75,prefs=None,env=None,nowait=False,args=None,keep=False,reg=None,lib=None):
     r=Q/'runs'/name
     if r.exists() and not keep: shutil.rmtree(r)
     r.mkdir(parents=True,exist_ok=True)
     if not keep:
         for b in books: book(r/(b+'.snb'),b)
+        library(r/'lib',lib,book)
     else: (r/'log.txt').unlink(missing_ok=True)
     (r/'script.txt').write_text(script,'utf8')
     if prefs is not None:(r/'preferences.ini').write_text(prefs,'utf8')
     exe=Q/'app'/('sn%d.exe'%slot);e=dict(os.environ)
     pdir=plug or (SRC/'plugins')
-    e.update(QT_PLUGIN_PATH=f"{pdir};{Q/'probe'}",QT_QPA_GENERIC_PLUGINS='snpendot,qaprobe',SN_PENDOT_HOST=str(exe),SN_PENDOT_STATUS=str(r/'last-canvas.txt'),QA_DIR=str(r).replace('\\','/'),SN_PENDOT_APP=f'SpeedyNQA{slot}')
+    e.update(QT_PLUGIN_PATH=f"{pdir};{Q/'probe'}",QT_QPA_GENERIC_PLUGINS='snpendot,qaprobe',SN_PENDOT_HOST=str(exe),SN_PENDOT_STATUS=str(r/'last-canvas.txt'),QA_DIR=str(r).replace('\\','/'),SN_PENDOT_APP=f'{COPY}{slot}',SN_PENDOT_LIBRARY=str(r/'lib'))
     if nowait:e['QA_NOWAIT']='1'
-    e.update(env or {})
+    e.update(env or {});e={a:b for a,b in e.items() if b is not None}
     if not keep:
         import winreg
         def wipe(path):
-            assert path.startswith('Software\\SpeedyNQA')
+            assert path.startswith('Software\\'+COPY)
             try:
                 with winreg.OpenKey(winreg.HKEY_CURRENT_USER,path) as g: subs=[winreg.EnumKey(g,i) for i in range(winreg.QueryInfoKey(g)[0])]
             except OSError: return
             for x in subs: wipe(path+'\\'+x)
             winreg.DeleteKey(winreg.HKEY_CURRENT_USER,path)
-        wipe(f'Software\\SpeedyNQA{slot}')
+        wipe(f'Software\\{COPY}{slot}')
         mine={}   # start from the real settings, read only, without the recent list and the last session
         def read(path,rel=''):
             try: g=winreg.OpenKey(winreg.HKEY_CURRENT_USER,path)
@@ -68,7 +71,7 @@ def run(slot,name,script,books=('QaA',),plug=None,timeout=75,prefs=None,env=None
         for q,v in {**mine,"pen\\selectedColor":2,**(reg or {})}.items():
             v,t=v if isinstance(v,tuple) else (v,winreg.REG_DWORD if isinstance(v,int) else winreg.REG_SZ)
             sub,_,name=q.rpartition('\\')
-            with winreg.CreateKey(winreg.HKEY_CURRENT_USER,f'Software\\SpeedyNQA{slot}\\App'+('\\'+sub if sub else '')) as g: winreg.SetValueEx(g,name,0,t,v)
+            with winreg.CreateKey(winreg.HKEY_CURRENT_USER,f'Software\\{COPY}{slot}\\App'+('\\'+sub if sub else '')) as g: winreg.SetValueEx(g,name,0,t,v)
     desk,h,d=station();si=subprocess.STARTUPINFO();
     class SI(C.Structure):
         _fields_=[('cb',W.DWORD),('r',W.LPWSTR),('desk',W.LPWSTR),('t',W.LPWSTR),*[(x,W.DWORD) for x in 'x y xs ys xc yc fa fl'.split()],('sw',W.WORD),('cr2',W.WORD),('r2',C.c_void_p),('i',W.HANDLE),('o',W.HANDLE),('e',W.HANDLE)]

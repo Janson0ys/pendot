@@ -23,6 +23,7 @@ static int patchImport(const wchar_t *mod,const char *name,void *fn){
     }
     return n;
 }
+#include "shelfprobe.h"
 class Probe final:public QObject{
     Q_OBJECT
     QString dir=qEnvironmentVariable("QA_DIR");
@@ -133,6 +134,7 @@ class Probe final:public QObject{
             if(i.isDir())copyDir(i.filePath(),b+"/"+i.fileName());else QFile::copy(i.filePath(),b+"/"+i.fileName());}
     }
     int run(const QString &line){
+        if(line[0]=='@'){static ShelfProbe shelf{[this](QString s){log(s);},[this](QWidget *w,QPointF p,int phase,bool isPen,Qt::MouseButton b){raw(w,p,phase,isPen,b);},dir};return shelf.run(line);}
         auto a=line.split(' ',Qt::SkipEmptyParts);const QString c=a.takeFirst();auto *m=main();
         if(c=="wait")return a[0].toInt();
         if(c=="gap"){gap=a[0].toInt();return 1;}

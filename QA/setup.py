@@ -1,9 +1,10 @@
 """setup.py : copy SpeedyNote, make renamed copies for testing, build the probe.   setup.py clean : remove all of that again.
 The copies share neither the single-instance key nor the settings with the real program."""
 import os,re,sys,pathlib,shutil,subprocess,winreg
+from guard import COPY
 Q=pathlib.Path(__file__).resolve().parent;P=Q.parent;app=Q/'app'
 def wipe(path):
-    assert path.startswith('Software\\SpeedyNQA')
+    assert path.startswith('Software\\'+COPY)
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER,path) as g: subs=[winreg.EnumKey(g,i) for i in range(winreg.QueryInfoKey(g)[0])]
     except OSError: return
@@ -11,9 +12,9 @@ def wipe(path):
     winreg.DeleteKey(winreg.HKEY_CURRENT_USER,path)
 def clean():
     for n in range(1,8):
-        wipe('Software\\SpeedyNQA%d'%n)
+        wipe('Software\\%s%d'%(COPY,n))
         for v in ('APPDATA','LOCALAPPDATA'):
-            d=pathlib.Path(os.environ[v])/('SpeedyNQA%d'%n)
+            d=pathlib.Path(os.environ[v])/f'{COPY}{n}'
             if d.exists(): shutil.rmtree(d)
     for d in ('app','runs','probe','__pycache__'):
         if (Q/d).exists(): shutil.rmtree(Q/d)
@@ -21,7 +22,7 @@ def copies():
     shutil.copytree(P.parent/'v2.0.0-alpha1'/'{app}',app)
     b=(app/'speedynote.exe').read_bytes();u='SpeedyNote'.encode('utf-16le')
     for n in range(1,8):
-        t='SpeedyNQA%d'%n
+        t=f'{COPY}{n}'
         c=b.replace(b'\0SpeedyNote_SingleInstance\0',b'\0'+t.encode()+b'_SingleInstance\0');assert c!=b
         # Every whole-word name counts, whatever byte stands before it: two of them follow numeric constants.
         # Missing those made the copies write into the real program's settings.
@@ -31,7 +32,7 @@ def copies():
         assert not left,('real name still in the copy',[c[i-24:i+24] for i in left])
         if n==7:   # this one takes "is Windows dark" from its own settings
             k=rb'HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize';assert k in c
-            c=c.replace(k,(rb'HKEY_CURRENT_USER\Software\SpeedyNQA7\App\Dark').ljust(len(k),b'x'))
+            c=c.replace(k,(rb'HKEY_CURRENT_USER\Software\%s7\App\Dark'%COPY.encode()).ljust(len(k),b'x'))
         (app/('sn%d.exe'%n)).write_bytes(c)
 def probe():
     D=P/'sdk'/'clang64';I=D/'include'/'qt6';o=Q/'probe'/'generic';o.mkdir(parents=True)
