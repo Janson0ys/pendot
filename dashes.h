@@ -25,6 +25,35 @@ struct InkSamples {
     }
 };
 
+struct HeldShape {
+    int line=0,count=0;
+    qreal pressure=1;
+    Brush pen{};
+    Shapes::Result path;
+    QPoint offset;
+    QPixmap paper;
+
+    // Capture just the paper underneath this stroke, between undoing the hand
+    // and writing the fit. The real fit stays in the document during a pull.
+    void capture(QWidget *v,const Shapes::Result &shape){
+        QRectF bounds=shape.outline.boundingRect();
+        if(!shape.head.isEmpty())bounds|=shape.head.boundingRect();
+        const qreal pad=pen.width+4;
+        QRect patch=bounds.adjusted(-pad,-pad,pad,pad).toAlignedRect();
+        // Steps of four end on whole device pixels at 125, 150 and 175 %.
+        patch.setCoords(patch.left()&~3,patch.top()&~3,patch.right()|3,patch.bottom()|3);
+        patch&=v->rect();
+        offset=patch.topLeft();
+        if(!patch.isEmpty())paper=v->grab(patch);
+    }
+    // Keep the seam of a closed dashed stroke on the same part of the shape.
+    QPointF startFor(const Shapes::Result &shape)const{
+        const auto before=path.outline.boundingRect(),after=shape.outline.boundingRect();
+        const qreal scale=qMax(after.width(),after.height())/qMax(before.width(),before.height());
+        return after.center()+(path.outline.first()-before.center())*scale;
+    }
+};
+
 // Dashed ink. SpeedyNote only stores solid strokes, so the pen is lifted and lowered
 // along the way. Each dash is a stroke of its own; undo and redo take the whole line.
 class Dashes final:public QObject {
@@ -127,7 +156,7 @@ class Dashes final:public QObject {
     }
     // Only generated shapes buffer a dash. Measure its ends on the original
     // path before placing any extra samples, so neither end moves.
-    void walk(QEvent *e,const QPointF &to,QPolygonF *segment=nullptr){
+    void walk(QEvent *e,const QPointF &to,QPolygonF *segment=nullptr,bool requireAll=false){
         const QLineF way(last,to);const qreal length=way.length();qreal at=0;
         while(length-at>=left){
             at+=left;
@@ -141,6 +170,7 @@ class Dashes final:public QObject {
                 if(pressure>=0 && pieces<0)return;
             }else{
                 lower(e,p);
+                if(requireAll && !down){pieces=-1;return;}
                 if(segment)*segment=QPolygonF{p};
             }
             drawing=!drawing;left=drawing?dash:gap;
@@ -175,22 +205,28 @@ class Dashes final:public QObject {
     void restore(int line){
         while(!undone.isEmpty() && undone.last().line==line && step(false,line)){}
     }
-    bool removeHand(int line){
+    bool removeGroup(int line,int count){
         settle();
-        if(pieces<=0 || pieces>done.size() || !canUndo || !undone.isEmpty())return false;
-        for(int i=0;i<pieces;++i)if(done[done.size()-1-i].line!=line || !done[done.size()-1-i].ink)return false;
-        for(int i=0;i<pieces;++i)if(!step(true,line)){restore(line);return false;}
+        if(count<=0 || count>done.size() || !canUndo || !undone.isEmpty())return false;
+        for(int i=0;i<count;++i)if(done[done.size()-1-i].line!=line || !done[done.size()-1-i].ink)return false;
+        for(int i=0;i<count;++i)if(!step(true,line)){restore(line);return false;}
         return true;
     }
+public:
+    static void startNear(QPolygonF &loop,QPointF origin){
+        auto end=loop.end()-1;
+        auto nearest=std::min_element(loop.begin(),end,[origin](QPointF a,QPointF b){
+            return (a-origin).manhattanLength()<(b-origin).manhattanLength();
+        });
+        std::rotate(loop.begin(),nearest,end);loop.last()=loop.first();
+    }
+private:
     bool prepare(Shapes::Result &shape,QPointF origin){
         auto &path=shape.outline;
         if(path.size()<2)return false;
         if(shape.closed){
+            startNear(path,origin);
             path.removeLast();
-            auto nearest=std::min_element(path.begin(),path.end(),[origin](QPointF a,QPointF b){
-                return (a-origin).manhattanLength()<(b-origin).manhattanLength();
-            });
-            std::rotate(path.begin(),nearest,path.end());
             auto first=std::find_if(path.begin(),path.end(),[this](QPointF p){return inside(p);});
             if(first==path.end())return false;
             std::rotate(path.begin(),first,path.end());path<<path.first();
@@ -203,7 +239,7 @@ class Dashes final:public QObject {
         }
         return true;
     }
-    void trace(QEvent *e,const QPolygonF &path,bool dashed,const QList<qreal> *weights=nullptr){
+    void trace(QEvent *e,const QPolygonF &path,bool dashed,const QList<qreal> *weights=nullptr,bool requireAll=false){
         last=path.first();left=dash;drawing=true;
         if(weights)pressure=weights->value(0,1);
         lower(e,last);
@@ -216,21 +252,28 @@ class Dashes final:public QObject {
             }
         }else if(dashed){
             QPolygonF segment{last};
-            for(int i=1;i<path.size() && pieces>=0;++i)walk(e,path[i],&segment);
+            for(int i=1;i<path.size() && pieces>=0;++i)walk(e,path[i],&segment,requireAll);
             if(down)shapeMoves(e,segment);
         }else{
             shapeMoves(e,path);
         }
         lift(e,path.last());
     }
-    void recover(QEvent *e,int hand,const InkSamples &raw,Brush original){
-        if(!undone.isEmpty() && undone.last().line==hand){restore(hand);return;}
-        // The first successful replacement dash cleared native redo. Only back out
-        // our new group, then replay the original samples with their own pressures.
-        while(!done.isEmpty() && done.last().line==lines && step(true,lines)){}
-        if(!ready())return;
-        ++lines;pieces=0;dash=original.dash;gap=original.gap;
-        trace(e,raw.points,dash>0,&raw.weights);
+    bool writeShape(QEvent *e,const Shapes::Result &shape,Brush pen,bool requireAll=false){
+        pen.fit(shape);
+        ++lines;down=false;dash=pen.dash;gap=pen.gap;
+        observe(true);
+        trace(e,shape.outline,dash>0,nullptr,requireAll);
+        if(pieces>0 && !shape.head.isEmpty())trace(e,shape.head,false);
+        checking=false;
+        return pieces>0;
+    }
+    bool needsReplay(int previous){
+        if(!undone.isEmpty() && undone.last().line==previous){restore(previous);return false;}
+        // Once the first new dash clears redo, only our own new group can be
+        // backed out. The caller must then replay the previous ink.
+        while(!done.isEmpty() && done.last().line==lines)if(!step(true,lines))return false;
+        return ready();
     }
 private slots:
     void onZoom(qreal z){
@@ -267,12 +310,14 @@ private slots:
     void onModified(){
         if(checking && receipt==Idle)pieces=-1;
         confirm(Modified);real=true;
+        if(!synthetic && !checking)emit edited();
     }
     void onPageModified(int page){if(news>=0 && newsPage<0)newsPage=page;}
     void onStrokes(){confirm(Strokes);newsInk=real=true;}
 signals:
     void panned(QPointF shift);
     void zoomed();
+    void edited();
 public:
     ToolType tool=ToolType::Pen;
     explicit Dashes(QWidget *paper):QObject(paper),v(paper){
@@ -317,29 +362,43 @@ public:
     Brush brush(bool dashed){
         QColor color(Qt::black);
         const qreal w=thickness(&color);
+        if(tool==ToolType::Marker)color.setAlphaF(.5);   // the button shows it solid, the ink is not
         return {color,w*zoom,dashed?(8+1.5*w)*zoom:0,dashed?(6+2*w)*zoom:0};
     }
     void observe(bool on){checking=on;pieces=0;}
     bool holding(bool dashed)const{return checking && pieces>=0 && pieces<=100 && active==dashed && (!active || !straight);}
-    void put(QEvent *e,Shapes::Result shape,const InkSamples &raw,Brush pen,bool replace){
-        if(replace){
+    bool put(QEvent *e,Shapes::Result shape,const InkSamples &raw,Brush pen,HeldShape *held=nullptr){
+        if(held){
             if(!active){++lines;down=true;last=raw.points.last();}
             active=false;
             lift(e,last);   // a gap in a dashed line has already lifted the pen
             checking=false;
         }
-        if(!shape || !ready() || (replace && pieces<=0) || !prepare(shape,raw.points.first()))return;
-        const Brush original=pen;
-        pen.fit(shape);
+        if(!shape || !ready() || (held && pieces<=0) || !prepare(shape,raw.points.first()))return false;
         const int hand=lines;
         QScopedValueRollback<qreal> uniform(pressure,raw.median());
-        if(replace && !removeHand(hand))return;
-        ++lines;down=false;dash=pen.dash;gap=pen.gap;
-        observe(true);
-        trace(e,shape.outline,dash>0);
-        if(pieces>0 && !shape.head.isEmpty())trace(e,shape.head,false);
-        checking=false;
-        if(replace && pieces<=0)recover(e,hand,raw,original);
+        if(held){
+            if(!removeGroup(hand,pieces))return false;
+            held->pen=pen;held->pressure=pressure;
+            held->capture(v,shape);
+        }
+        if(!writeShape(e,shape,pen)){
+            if(held && needsReplay(hand)){
+                ++lines;pieces=0;dash=pen.dash;gap=pen.gap;
+                trace(e,raw.points,dash>0,&raw.weights);
+            }
+            return false;
+        }
+        if(held){held->line=lines;held->count=pieces;held->path=std::move(shape);}
+        return true;
+    }
+    void resize(QEvent *e,Shapes::Result shape,const HeldShape &held){
+        // Validate the new start and the entire original group before touching
+        // history. Its size alone tells us nothing when the 100 slots are full.
+        if(!shape || !ready() || !prepare(shape,held.startFor(shape)))return;
+        QScopedValueRollback<qreal> uniform(pressure,held.pressure);
+        if(!removeGroup(held.line,held.count))return;
+        if(!writeShape(e,shape,held.pen,true) && needsReplay(held.line))writeShape(e,held.path,held.pen);
     }
     void after(bool undo){   // SpeedyNote has just undone or redone one entry
         if(news<0)return;

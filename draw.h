@@ -2,6 +2,9 @@
 #include "toolicons.h"
 #include <QButtonGroup>
 #include <memory>
+#include <optional>
+
+class Draw;
 
 class DrawBar final:public QWidget {
     Q_OBJECT
@@ -92,6 +95,8 @@ private slots:
     }
 public:
     QAbstractButton *mode,*ruler,*hold,*dashed;
+    QPointer<Draw> held;
+    void interrupt();
     DrawBar(QWidget *win,QWidget *bar,QAbstractButton *line,QCheckBox *dash):
         QWidget(win),toolbar(bar),ruler(line),dashed(dash){
         setObjectName("PenDotShapeBar");hide();
@@ -152,8 +157,9 @@ public:
         else mode->setChecked(false);
     }
     Shapes::Kind kind()const{return items[choices.checkedId()].kind;}
-    bool eventFilter(QObject *,QEvent *e)override{
+    bool eventFilter(QObject *obj,QEvent *e)override{
         const auto t=e->type();
+        if(held && obj==window() && (t==QEvent::WindowDeactivate || t==QEvent::Hide))interrupt();
         if(t==QEvent::PaletteChange || t==QEvent::StyleChange || t==QEvent::DevicePixelRatioChange ||
            ((t==QEvent::Move || t==QEvent::Resize || t==QEvent::Show || t==QEvent::Hide) && mode->isChecked()))queue();
         return false;
@@ -166,8 +172,11 @@ public:
            QApplication::activePopupWidget() || QApplication::activeModalWidget())return false;
         auto *win=static_cast<QWidget*>(obj)->window();
         auto *bar=win->findChild<DrawBar*>("PenDotShapeBar",Qt::FindDirectChildrenOnly);
-        if(!bar || !bar->mode->isChecked())return false;
-        if(e->type()==QEvent::KeyPress)bar->mode->setChecked(false);
+        if(!bar || (!bar->held && !bar->mode->isChecked()))return false;
+        if(e->type()==QEvent::KeyPress){
+            if(bar->held)bar->interrupt();
+            else bar->mode->setChecked(false);
+        }
         e->accept();return true;
     }
 };
@@ -176,6 +185,8 @@ public:
 class InkLayer final:public QWidget {
     Shapes::Result shape;
     Brush pen{};
+    QPixmap paper;
+    QPoint offset;
     QColor blue;
     qreal progress=-1;
     QPointF center;
@@ -189,7 +200,8 @@ class InkLayer final:public QWidget {
             p.setPen(QPen(blue,2,Qt::SolidLine,Qt::RoundCap));
             p.drawArc(ring,90*16,-qRound(progress*360*16));return;
         }
-        p.setOpacity(.65);
+        if(!paper.isNull())p.drawPixmap(offset,paper);
+        else if(pen.color.alpha()==255)p.setOpacity(.65);
         QPen stroke(pen.color,pen.width,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin);
         if(pen.dash>0)stroke.setDashPattern({pen.dash/pen.width,pen.gap/pen.width});
         p.setPen(stroke);p.drawPolyline(shape.outline);
@@ -201,9 +213,14 @@ public:
     explicit InkLayer(QWidget *v):QWidget(v){
         setAttribute(Qt::WA_TransparentForMouseEvents);setFocusPolicy(Qt::NoFocus);hide();
     }
-    void preview(Shapes::Result path,Brush brush,qreal pressure){
+    void dismiss(){hide();paper={};}
+    void preview(Shapes::Result path,Brush brush,qreal pressure,const HeldShape *held=nullptr){
         if(!path){hide();return;}
         shape=std::move(path);pen=brush;pen.fit(shape);pen.width*=pressure;
+        if(held){
+            paper=held->paper;offset=held->offset;
+            if(shape.closed && pen.dash>0)Dashes::startNear(shape.outline,held->startFor(shape));
+        }
         progress=-1;setGeometry(parentWidget()->rect());show();raise();update();
     }
     void ring(QPointF at,qreal fraction){
@@ -223,7 +240,7 @@ public:
 };
 
 class Draw final:public QObject {
-    enum State {Idle,Drag,Hand,Consume};
+    enum State {Idle,Drag,Hand,Held,Pulling,Consume};
     State state=Idle;
     QWidget *v;
     Dashes *ink;
@@ -234,17 +251,24 @@ class Draw final:public QObject {
     InkSamples raw;
     QPointF anchor,tip,drift;
     std::unique_ptr<QEvent> press;
+    HeldShape held;
+    std::optional<Shapes::Pull> pull;
     Brush pen{};
     Shapes::Kind kind=Shapes::Kind::Ellipse;
     bool tablet=false,dashed=false,enabled=false;
     InkLayer *overlay(){if(!layer)layer=new InkLayer(v);return layer;}
     void clear(){
-        timer.stop();if(layer)layer->hide();
+        timer.stop();if(layer)layer->dismiss();
         ink->observe(false);raw.points.clear();raw.weights.clear();press.reset();
+        pull.reset();held={};
+    }
+    void finish(){
+        if(bar && bar->held==this)bar->held=nullptr;
+        state=Idle;clear();
     }
     void cancel(){
         if(state==Idle || state==Consume)return;
-        state=state==Drag?Consume:Idle;clear();
+        state=state==Hand?Idle:Consume;clear();
     }
     void settings(){
         enabled=bar && (bar->mode->isChecked() || bar->hold->isChecked());
@@ -252,12 +276,7 @@ class Draw final:public QObject {
     }
     Shapes::Result draw(QPointF to)const{
         const auto from=raw.points.first();
-        if(kind==Shapes::Kind::Line || kind==Shapes::Kind::Arrow){
-            const auto d=to-from;
-            constexpr double slope=.05240777928304121;   // tan(3 degrees)
-            if(qAbs(d.y())<=slope*qAbs(d.x()))to.setY(from.y());
-            else if(qAbs(d.x())<=slope*qAbs(d.y()))to.setX(from.x());
-        }
+        if(kind==Shapes::Kind::Line || kind==Shapes::Kind::Arrow)to=Shapes::snap(from,to);
         return Shapes::draw(kind,from,to);
     }
     void preview(){
@@ -265,7 +284,7 @@ class Draw final:public QObject {
     }
     void panned(QPointF shift){
         // Entering the other pane nudges its page by half a pixel and back.
-        if(state==Hand && (drift+=shift).manhattanLength()>1)cancel();
+        if((state==Hand || pull) && (drift+=shift).manhattanLength()>1)cancel();
         if(state!=Drag)return;
         // The start moves with the paper, the tip stays at the pointer.
         raw.points.first()+=shift;
@@ -297,8 +316,27 @@ class Draw final:public QObject {
         auto shape=Shapes::recognise(raw.points);
         if(!shape){still.invalidate();return;}
         state=Consume;
-        ink->put(press.get(),std::move(shape),raw,ink->brush(dashed),true);
-        clear();
+        if(!ink->put(press.get(),shape,raw,ink->brush(dashed),&held)){clear();return;}
+        tip=raw.points.last();
+        ink->observe(false);raw={};press.reset();
+        bar->held=this;
+        if(!held.paper.isNull()){
+            pull.emplace(shape,tip);
+            state=Held;
+        }
+    }
+    void adjust(QEvent *e,QPointF p,bool end){
+        if(state==Held && !end && pull->beyondThreshold(p))state=Pulling;   // a pen slips as it lifts
+        if(end){
+            if(state==Pulling && p!=tip){
+                state=Consume;
+                if(layer)layer->dismiss();
+                ink->resize(e,pull->at(p),held);
+            }
+            finish();
+        }else if(state==Pulling){
+            overlay()->preview(pull->at(p),held.pen,held.pressure,&held);
+        }
     }
 public:
     Draw(QWidget *view,Dashes *d):v(view),ink(d),bar(v->window()->findChild<DrawBar*>("PenDotShapeBar")){
@@ -308,13 +346,15 @@ public:
         connect(&timer,&QTimer::timeout,this,&Draw::pause);
         connect(ink,&Dashes::panned,this,&Draw::panned);
         connect(ink,&Dashes::zoomed,this,&Draw::cancel);
+        connect(ink,&Dashes::edited,this,&Draw::cancelPull);
         for(auto *b:{bar->mode,bar->hold,bar->ruler,bar->dashed})connect(b,&QAbstractButton::toggled,this,&Draw::settings);
         settings();
     }
     void toolChanged(ToolType tool){
         if(bar)bar->changed(v,tool);
-        if(state==Hand || (tool!=ToolType::Pen && tool!=ToolType::Marker))cancel();
+        if(state==Hand || pull || (tool!=ToolType::Pen && tool!=ToolType::Marker))cancel();
     }
+    void cancelPull(){if(state==Held || state==Pulling)cancel();}
     bool filter(QEvent *e){
         if(!enabled && state==Idle)return false;
         const auto t=e->type();
@@ -325,14 +365,18 @@ public:
         if(!begin && !end && t!=QEvent::TabletMove && t!=QEvent::MouseMove)return false;
         if(!begin && state==Idle)return false;
         const bool stylus=t==QEvent::TabletPress || t==QEvent::TabletMove || t==QEvent::TabletRelease;
-        if(!stylus && static_cast<QMouseEvent*>(e)->source()!=Qt::MouseEventNotSynthesized)return false;
+        if(!stylus && static_cast<QMouseEvent*>(e)->source()!=Qt::MouseEventNotSynthesized){
+            if(tablet && bar && bar->held==this){e->accept();return true;}
+            return false;
+        }
         auto *s=static_cast<QSinglePointEvent*>(e);
         if((begin || end) && s->button()!=Qt::LeftButton)return false;
         const QPointF p=s->position();
         const bool eraser=stylus && (s->pointingDevice()->pointerType()==QPointingDevice::PointerType::Eraser ||
                                     (begin && s->pointingDevice()->name().contains("eraser",Qt::CaseInsensitive)));
         if(begin){
-            if(state!=Idle){cancel();state=Idle;}
+            if(bar && bar->held)bar->held->finish();
+            if(state!=Idle)finish();
             if(!enabled || !bar || eraser || bar->ruler->isChecked())return false;
             const bool mode=bar->mode->isChecked();
             if(!mode && ink->tool!=ToolType::Pen && ink->tool!=ToolType::Marker)return false;
@@ -350,10 +394,14 @@ public:
         }else if(tablet!=stylus)return false;
         if(eraser || (!end && !(s->buttons()&Qt::LeftButton)))cancel();
         if(state==Consume){
-            if(end || !(s->buttons()&Qt::LeftButton))state=Idle;
+            if(end || !(s->buttons()&Qt::LeftButton))finish();
             e->accept();return true;
         }
         if(state==Idle)return false;
+        if(pull){
+            adjust(e,p,end);
+            e->accept();return true;
+        }
         if(!end && tablet && ink->tool==ToolType::Pen)
             raw.weights<<qBound(.1,static_cast<QTabletEvent*>(e)->pressure(),1.);
         if(state==Hand){
@@ -365,11 +413,13 @@ public:
             auto shape=draw(p);
             state=Idle;
             if(shape && bar && bar->mode->isChecked() && !bar->ruler->isChecked())
-                ink->put(e,std::move(shape),raw,pen,false);
+                ink->put(e,std::move(shape),raw,pen);
             clear();
         }else if(!begin){tip=p;preview();}
         e->accept();return true;
     }
 };
+
+inline void DrawBar::interrupt(){if(held)held->cancelPull();}
 
 #include "draw.moc"

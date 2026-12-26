@@ -301,4 +301,17 @@ sc('pull-split',O2+dg('QaB',L2)+"view 1\n"+pull(RING,(RX,RY-70))+"snap a\n",ring
 sc('pull-off',FIT+pull(RING,(RX,RY-70),(RX,-60))+URU,lambda r,o:noerr(o)+ex(len(inks(r,'a'))==1 and not inks(r,'b') and len(inks(r,'c'))==1,str([len(inks(r,t)) for t in 'abc'])))
 sc('pull-next',pull(RING,(RX,RY-70))+"pen d:450,370 d:500,375 d:560,370\nwait 100\nsnap a\n"+U+"snap b\n",both(count(dict(a=2,b=1)),ring('b',313,105)))
 sc('pull-look',f"pendraw {RING}\nwait 1200\npendrag {AT(RX,RY-30)}\npendrag {AT(RX,RY-70)}\nwait 80\ngrab a\npenup {AT(RX,RY-70)}\nwait 120\ngrab b\n",lambda r,o:noerr(o)+ex(abs(dark(r/'a.png')-dark(r/'b.png'))<.12*dark(r/'b.png'),f"ink {dark(r/'a.png')} while pulling, {dark(r/'b.png')} after"))
+sc('pull-lift',f"pendraw {RING}\nwait 1200\npenup {AT(RX+6,RY-7)}\nwait 120\n"+URU,both(ring('a',348,70,2),count(dict(a=1,b=0,c=1))))
+def same(r,o):   # while pulling and after lifting: the same picture inside the shape, and as much ink on its line
+    from PIL import Image,ImageChops,ImageStat
+    a,b=[Image.open(r/f'{n}.png').convert('RGB') for n in 'ab'];d=ImageChops.difference(a,b).convert('L')
+    x0,y0,x1,y1=d.point(lambda v:255*(v>10)).getbbox() or (0,0,99,99);w,h=(x1-x0)*.16,(y1-y0)*.16
+    n=sum(d.crop((int(x0+w),int(y0+h),int(x1-w),int(y1-h))).histogram()[40:]);p,q=[255-ImageStat.Stat(i.crop((x0,y0,x1,y1)).convert('L')).mean[0] for i in (a,b)]
+    return noerr(o)+ex(n<9,f'{n} pixels inside the shape change on lifting')+ex(abs(p-q)<.04*q+.05,f'ink {p:.2f} while pulling, {q:.2f} after')
+PULLED=lambda p,x,y:f"pendraw {p}\nwait 1200\npendrag {AT(x,y+30)}\npendrag {AT(x,y)}\nwait 80\ngrab a\npenup {AT(x,y)}\nwait 200\ngrab b\n"
+CROSS="pen d:180,330 d:420,372\npen d:240,440 d:360,260\n"
+sc('pull-same',FIT+CROSS+PULLED(RING,RX,RY-90),same)
+sc('pull-same-marker',FIT+"fire tool.marker\n"+CROSS+PULLED(RING,RX,RY-90),same)
+sc('pull-same-dash',FIT+CROSS+D+PULLED(RING,RX,RY-90),same)
+sc('pull-same-dark',"scheme dark\n"+FIT+CROSS+PULLED(BOX,BX-60,BY-60),same,dark=True)
 

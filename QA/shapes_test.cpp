@@ -427,6 +427,122 @@ Path sine(int count,double wobble,double amplitude=48,double cycles=3){
     }
     return p;
 }
+
+void pulling(){
+    double worst=0;
+    auto check=[&](const Result &original,Kind kind,Path edges={}){
+        expect(original,kind);
+        if(original.kind!=kind||original.outline.size()<2)return;
+        const auto &p=original.outline;
+        const auto box=p.boundingRect();
+        const P g=p.last(),a=original.closed?2*box.center()-g:p.first();
+        const P stop=original.closed?g:g+P(-9,6);  // the pen can rest on a barb, away from the tip
+        Shapes::Pull pull(original,stop);
+        if(kind>=Kind::Rectangle&&kind<=Kind::Polygon)edges=closed(corners(p));
+        auto test=[&](double scale,double degrees=0){
+            auto map=[&](P pt){return a+turn(pt-a,degrees)*scale;};
+            const auto r=pull.at(scale==1?stop:stop+(map(g)-g));
+            expect(r,kind);
+            if(r.kind!=kind||r.outline.size()<2)return;
+            const auto &q=r.outline;
+            CHECK(r.closed==original.closed);
+            if(!r.closed)CHECK(len(q.first()-a)<1e-7);
+            if(scale==1){
+                CHECK(q==p&&r.head==original.head);
+                return;
+            }
+            if(scale<0){
+                const auto b=q.boundingRect();
+                const double d=len(b.bottomRight()-b.topLeft());
+                CHECK(d>=24-1e-6&&d<24.35);
+                CHECK(P::dotProduct(q.last()-a,g-a)>0);
+                if(r.closed)CHECK(len(2*b.center()-q.last()-a)<.3);
+                return;
+            }
+            CHECK(len(q.last()-map(g))<1e-7);
+            if(r.closed)CHECK(len(2*q.boundingRect().center()-q.last()-a)<.3);
+            // Compare the whole transformed path, independent of the new sample count.
+            for(P v:p){
+                const P target=map(v);
+                double gap=1e9;
+                for(int i=1;i<q.size();++i)gap=std::min(gap,Shapes::Detail::segmentDistance(target,q[i-1],q[i]));
+                CHECK(gap<.3);
+            }
+            if(kind==Kind::Circle)for(P v:q)
+                CHECK(std::abs(len(v-map(box.center()))-scale*box.width()/2)<1e-6);
+            if(kind==Kind::Curve&&edges.isEmpty())
+                for(int i=1;i<q.size();++i)CHECK(len(q[i]-q[i-1])<=2.5+1e-8);
+            if(kind==Kind::Arrow)arrowHead(r,a,map(g));
+            if(kind==Kind::CurvedArrow&&r.head.size()==3)
+                for(int i:{0,2})CHECK(len(r.head[i]-map(original.head[i]))<1e-7);
+            if(!edges.isEmpty()){
+                Path ideal;
+                for(P v:edges)ideal<<map(v);
+                worst=std::max(worst,paintedError(q,ideal,1));
+            }
+            if(!r.head.isEmpty())worst=std::max(worst,paintedError(r.head,r.head,1));
+        };
+        test(2.5);test(.3);test(-1);
+        if(!original.closed)test(1.2,31);
+        test(1);  // returning to the stop after multiple moves must also be exact
+    };
+    const P start(20,30),tip(220,90);
+    for(Kind k:{Kind::Line,Kind::Arrow}){
+        const auto r=Shapes::draw(k,start,tip);
+        check(r,k);
+        // Move the tail and leave the original arrow tip fixed. Check both sides of 3 degrees.
+        Shapes::Pull pull(r,start);
+        for(P delta:Path{{-200,-10},{-200,-11},{-10,-200},{-11,-200}}){
+            const auto moved=pull.at(tip+delta);
+            expect(moved,k);
+            if(!moved)continue;
+            const P end=tip+P(delta.x()==-10?0:delta.x(),delta.y()==-10?0:delta.y());
+            CHECK(len(moved.outline.first()-end)<1e-7&&moved.outline.last()==tip);
+            if(k==Kind::Arrow)arrowHead(moved,end,tip);
+        }
+    }
+    for(Kind k:{Kind::Circle,Kind::Rectangle,Kind::Diamond,Kind::Triangle})
+        check(Shapes::draw(k,start,{240,150}),k);
+    check(Shapes::recognise(trace(oval({300,200},140,70,30))),Kind::Ellipse);
+    check(Shapes::recognise(trace(regular(6,0))),Kind::Polygon);
+    check(Shapes::recognise(trace(arc({200,200},100,0,180))),Kind::Arc);
+    auto shaft=arc({200,300},160,200,340);
+    const P t=shaft.last(),back=polar(340-90)*26;
+    shaft<<t+turn(back,30)<<t<<t+turn(back,-30);
+    check(Shapes::recognise(trace(shaft,3,1)),Kind::CurvedArrow);
+    check(Shapes::recognise(sine(601,0)),Kind::Curve);
+    const Path elbow{{0,0},{0,200},{200,200}};
+    const auto bent=Shapes::recognise(trace(elbow,3,0));
+    check(bent,Kind::Curve,elbow);
+    // At 45 degrees this L fits a larger box. A valid 25.3 px diagonal must
+    // not be inflated to the minimum scale of the unrotated shape.
+    Shapes::Pull tilt(bent,elbow.last());
+    for(double scale:{.08,.01}){
+        const P target=turn(elbow.last(),45)*scale;
+        const auto r=tilt.at(target);
+        expect(r,Kind::Curve);
+        if(!r)continue;
+        const auto b=r.outline.boundingRect();
+        if(scale==.08)CHECK(len(r.outline.last()-target)<1e-7);
+        else CHECK(std::abs(len(b.bottomRight()-b.topLeft())-24)<.01);
+    }
+    Path star;
+    for(int i=0;i<10;++i)star<<P(200,200)+polar(-90+i*36)*(i%2?56:140);
+    star<<star.first();
+    check(Shapes::recognise(trace(star,3,0)),Kind::Curve,star);
+    // The nearest point is inside a straight segment. Tangential motion adds no scale.
+    const P stop(73,24),g(73,30),a(187,150);
+    const auto box=Shapes::draw(Kind::Rectangle,start,{240,150});
+    Shapes::Pull side(box,stop);
+    CHECK(!side.beyondThreshold(stop+P(6,0)) && !side.beyondThreshold(stop+P(-4,4)));
+    CHECK(side.beyondThreshold(stop+P(6.01,0)) && side.beyondThreshold(stop+P(-4,5)));
+    const auto rect=side.at(stop+(g-a)*.5+turn(g-a,90)*.25);
+    expect(rect,Kind::Rectangle);
+    CHECK(len(rect.outline.boundingRect().topLeft()-(a+(start-a)*1.5))<1e-7);
+    std::printf("Pull: worst painted corner error %.6f px\n",worst);
+    CHECK(worst<=.3);
+}
+
 void wave(const Path &ink,double amplitude,int expected=6,double tolerance=.1){
     const auto p=readInk(ink,Kind::Curve);
     int direction=0,extrema=0;
@@ -708,7 +824,7 @@ void timing(){
     CHECK(times.back()<=5);
 }
 int main(){
-    reference();polygons();arcs();drawing();sharpness();straightness();freehand();accuracy();
+    reference();polygons();arcs();drawing();sharpness();pulling();straightness();freehand();accuracy();
     tremblingLines();tremblingCurves();timing();
     std::printf("%d results checked, %d failures\n",results,failures);
     return failures!=0;

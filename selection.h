@@ -381,7 +381,7 @@ public:
         return s?s:new Selection(paper);
     }
     void side(bool upper) {
-        if(down||touching){later=upper?2:1;return;}   // finish the stroke first
+        if(down||touching){draw.cancelPull();later=upper?2:1;return;}   // finish the stroke first
         if(openMenu){   // the key that opened the menu closes it, the upper key goes on to writing
             openMenu->close();
             if(!upper)return;

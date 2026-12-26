@@ -15,6 +15,11 @@ struct Result {
     QPolygonF outline;
     QPolygonF head;   // Second stroke: barb, tip, barb.
     bool closed = false;
+    // Retain the fitted geometry, before the choice of screen-pixel spacing.
+    struct Span {QPointF end,control1={},control2={};bool cubic=false;};
+    QList<Span> spans={};   // starting at outline.first()
+    struct Conic {QPointF center,u,v;double sweep=0;};
+    Conic conic={};         // ellipse axes, or the starting radius and signed arc sweep
     explicit operator bool() const { return kind != Kind::None; }
 };
 
@@ -51,11 +56,15 @@ inline void straight(Path &out,Point b,double spacing=12){
     for(int i=1;i<n;++i)out<<a+(b-a)*(double(i)/n);
     append(out,b,true);
 }
+inline void edge(Result &r,Point b,double spacing=12){
+    r.spans<<Result::Span{b};
+    straight(r.outline,b,spacing);
+}
 inline Result polygon(Kind k,const Path &corners){
-    Path out{corners.first()};
-    for(int i=1;i<corners.size();++i)straight(out,corners[i]);
-    straight(out,corners.first());
-    return {k,out,{},true};
+    Result r{k,{corners.first()},{},true};
+    for(int i=1;i<corners.size();++i)edge(r,corners[i]);
+    edge(r,corners.first());
+    return r;
 }
 inline Path head(Point tip,Point way,double length){
     const double arm=std::clamp(.18*length,10.,28.);
@@ -68,6 +77,7 @@ inline Result line(Kind k,Point a,Point b){
 }
 inline Result oval(Kind k,Point c,Point u,Point v){
     // Sample each quadrant separately so all four extrema survive even on a thin oval.
+    const Result::Conic axes{c,u,v};
     const int n=std::max(2,int(std::ceil(pi/2*std::max(len(u),len(v))/2.35)));
     Path out{c+u};out.reserve(4*n+1);
     for(int q=0;q<4;++q){
@@ -78,7 +88,7 @@ inline Result oval(Kind k,Point c,Point u,Point v){
         append(out,c+v,true);
         Point old=u;u=v;v=-old;
     }
-    return {k,out,{},true};
+    return {k,out,{},true,{},axes};
 }
 inline Result box(Kind k,Point c,Point u,Point v){
     if(k==Kind::Rectangle)return polygon(k,{c-u-v,c+u-v,c+u+v,c-u+v});
@@ -86,6 +96,14 @@ inline Result box(Kind k,Point c,Point u,Point v){
     return oval(k,c,u,v);
 }
 } // namespace Detail
+
+inline QPointF snap(QPointF from,QPointF to){
+    const auto d=to-from;
+    constexpr double slope=.05240777928304121;   // tan(3 degrees)
+    if(qAbs(d.y())<=slope*qAbs(d.x()))to.setY(from.y());
+    else if(qAbs(d.x())<=slope*qAbs(d.y()))to.setX(from.x());
+    return to;
+}
 
 // Sample a single solid stroke after choosing its start and cutting any dashes.
 // Catmull-Rom borrows a tangent from the next edge. Keep its first sample
@@ -218,6 +236,13 @@ inline Result straightArrow(const Path &p,bool narrow){
     return line(Kind::Arrow,a,tip);
 }
 
+inline Result circular(Point c,double r,double start,double sweep,const Path &arrow){
+    const int n=2*int(std::ceil(r*std::abs(sweep)/4.8));
+    Path out;out.reserve(n+1);
+    for(int i=0;i<n;++i)append(out,c+axis(start+sweep*i/n)*r);
+    append(out,c+axis(start+sweep)*r,true);
+    return {arrow.isEmpty()?Kind::Arc:Kind::CurvedArrow,out,arrow,false,{},{c,axis(start)*r,{},sweep}};
+}
 // Fit the centre on the perpendicular bisector to keep both endpoints exact.
 inline Result arc(const Path &p,int last){
     const auto chord=len(p[last]-p.first());
@@ -256,11 +281,7 @@ inline Result arc(const Path &p,int last){
         if(reach<.03*chord||reach>.35*chord||-dot(barb,way)<std::cos(75*degree)*reach)return {};
         arrow=head(c+axis(a)*r,way,r*std::abs(sweep));
     }
-    const int n=2*int(std::ceil(r*std::abs(sweep)/4.8));
-    Path out;out.reserve(n+1);
-    for(int i=0;i<n;++i)append(out,c+axis(start+sweep*i/n)*r);
-    append(out,c+axis(a)*r,true);
-    return {arrow.isEmpty()?Kind::Arc:Kind::CurvedArrow,out,arrow,false};
+    return circular(c,r,start,sweep,arrow);
 }
 inline Result openStroke(const Path &p){
     const int last=p.size()-1;
@@ -549,11 +570,11 @@ inline Cubic controls(const Point *p,int n,const double *u,Point left,Point righ
     }
     return {a,a+left*l,d+right*r,d};
 }
-inline void fit(Path &out,const Point *p,int n,Point left,Point right,double *u){
+inline void fit(Result &result,const Point *p,int n,Point left,Point right,double *u){
     u[0]=0;
     for(int i=1;i<n;++i)u[i]=u[i-1]+len(p[i]-p[i-1]);
     const double length=u[n-1];
-    if(length<=.05){append(out,p[n-1],true);return;}
+    if(length<=.05){edge(result,p[n-1]);return;}
     for(int i=1;i<n;++i)u[i]/=length;
     Cubic curve=controls(p,n,u,left,right,length);
     for(int pass=0;pass<4;++pass){
@@ -564,7 +585,8 @@ inline void fit(Path &out,const Point *p,int n,Point left,Point right,double *u)
         }
         curve=controls(p,n,u,left,right,length);
     }
-    curve.sample(out);
+    result.spans<<Result::Span{curve.d,curve.b,curve.c,true};
+    curve.sample(result.outline);
 }
 
 // A sharp turn persists as the measurement window shrinks. A smooth bend
@@ -629,11 +651,11 @@ inline Point endTangent(Point a,Point mid,Point b,Point atB){
     if(dot(v,u)>0&&cross(v,u)*cross(v,atB)<0)return u;
     return unit(v*3-atB);
 }
-inline void smoothPart(Path &out,const Path &part,double scale){
+inline void smoothPart(Result &out,const Path &part,double scale){
     const Point a=part.first(),b=part.last();
     const double chord=len(b-a);
     if(straightRun(part)){
-        straight(out,b,chord>12?12:2.4);
+        edge(out,b,chord>12?12:2.4);
         return;
     }
     const double length=lengthOf(part);
@@ -643,7 +665,7 @@ inline void smoothPart(Path &out,const Path &part,double scale){
     // Keep the noise floor proportional on very small or very large strokes.
     const double extent=std::min(scale,length);
     knots(clean,0,count-1,std::clamp(6.,.018*extent,.03*extent),index);
-    if(index.size()==2){straight(out,b,2.4);return;}
+    if(index.size()==2){edge(out,b,2.4);return;}
     Path tangent;
     for(int i=1;i+1<index.size();++i){
         const Point q=clean[index[i]];
@@ -692,27 +714,27 @@ inline Result smooth(const Path &ink,double scale,double coarse){
         // A rounded peak has nearly parallel incoming and outgoing tails.
         const double outer=turn(before[quarter]-ink.first(),ink.last()-after[count-1-quarter]);
         if(local>45*degree&&outer>.55*bend&&straightSide(left,before)&&straightSide(right,after)){
-            Path out{ink.first()};
-            straight(out,ink[peak]);straight(out,ink.last());
-            return {Kind::Curve,out,{},false};
+            Result out{Kind::Curve,{ink.first()},{},false};
+            edge(out,ink[peak]);edge(out,ink.last());
+            return out;
         }
     }
     const Path p=guide(ink,scale,coarse);
     const auto cuts=sharpTurns(p,std::clamp(scale*.065,8.,44.));
     // Closing the loop must also respect the one-pixel endpoint tolerance.
     const bool closed=len(p.last()-p.first())<std::min(1.,.05*scale);
-    Path out{p.first()};
+    Result out{Kind::Curve,{p.first()},{},closed};
     for(int i=1;i<cuts.size();++i){
         const Point end=closed&&i+1==cuts.size()?ink.first():ink[cuts[i]];
         if(cuts[i]==cuts[i-1]+1){
-            straight(out,end,len(end-out.last())>12?12:2.4);
+            edge(out,end,len(end-out.outline.last())>12?12:2.4);
             continue;
         }
         Path part=p.mid(cuts[i-1],cuts[i]-cuts[i-1]+1);
         part.first()=ink[cuts[i-1]];part.last()=end;
         smoothPart(out,part,scale);
     }
-    return {Kind::Curve,out,{},closed};
+    return out;
 }
 } // namespace Detail
 
@@ -745,4 +767,103 @@ inline Result recognise(const QPolygonF &ink,qreal minSize=24){
     if(found)return found;
     return smooth(p,diagonal,lengthOf(samples));
 }
+
+// Always transform the fit at pen-down size. A preview is never the next input.
+class Pull {
+    Result original;
+    QPointF stopped,fixed,reach;
+    double diagonal=0,travel=0;
+    bool reverse=false;
+
+    static double sizeOf(const QPolygonF &path){
+        const auto box=path.boundingRect();
+        return Detail::len(box.bottomRight()-box.topLeft());
+    }
+    Result sample(QPointF factor)const{
+        using namespace Detail;
+        // A complex multiplier applies a uniform scale and a rotation, never a reflection.
+        auto rotate=[factor](Point p){return factor*p.x()+normal(factor)*p.y();};
+        auto map=[&](Point p){return fixed+rotate(p-fixed);};
+        const auto &c=original.conic;
+        if(original.kind==Kind::Circle || original.kind==Kind::Ellipse)
+            return oval(original.kind,map(c.center),rotate(c.u),rotate(c.v));
+        if(c.sweep){
+            Path arrow;
+            for(Point p:original.head)arrow<<map(p);
+            const Point radius=rotate(c.u);
+            return circular(map(c.center),len(radius),angle(radius),c.sweep,arrow);
+        }
+        Result out{original.kind,{map(original.outline.first())},{},original.closed};
+        for(const auto &s:original.spans){
+            const Point end=map(s.end);
+            if(s.cubic){
+                const Cubic curve{out.outline.last(),map(s.control1),map(s.control2),end};
+                out.spans<<Result::Span{end,curve.b,curve.c,true};
+                curve.sample(out.outline);
+            }else edge(out,end,original.kind==Kind::Curve && len(end-out.outline.last())<=12?2.4:12);
+        }
+        return out;
+    }
+public:
+    Pull(const Result &shape,QPointF stop):original(shape),stopped(stop){
+        using namespace Detail;
+        const auto &path=shape.outline;
+        if(path.size()<2)return;
+        diagonal=sizeOf(path);travel=lengthOf(path);
+        Point grip=path.last();
+        fixed=path.first();
+        if(shape.closed){
+            // Project onto the segments, including the interior of a straight side.
+            double best=inf;
+            for(int i=1;i<path.size();++i){
+                const Point a=path[i-1],v=path[i]-a;
+                if(!squared(v))continue;
+                const Point q=a+v*std::clamp(dot(stop-a,v)/squared(v),0.,1.);
+                const double d=squared(stop-q);
+                if(d<best){best=d;grip=q;}
+            }
+            fixed=path.boundingRect().center()*2-grip;
+        }else if((shape.kind==Kind::Line || shape.kind==Kind::Arrow) && squared(stop-fixed)<squared(stop-grip)){
+            reverse=true;std::swap(fixed,grip);
+        }
+        reach=grip-fixed;
+    }
+    bool beyondThreshold(QPointF p)const{return Detail::squared(p-stopped)>6*6;}
+    Result at(QPointF p)const{
+        using namespace Detail;
+        if(!valid(p) || !valid(stopped))return {};
+        if(p==stopped || squared(reach)<1e-12 || !diagonal)return original;
+        constexpr double minimum=24;
+        Point target=reach+(p-stopped),factor;
+        if(original.closed){
+            factor={std::max(minimum/diagonal,dot(target,reach)/squared(reach)),0};
+        }else{
+            // Pushing back through the anchor stops there. A sideways drag can still turn.
+            if(dot(target,reach)<=0 && segmentDistance({},reach,target)<minimum*len(reach)/diagonal)
+                target=reach*(minimum/diagonal);
+            if(original.kind==Kind::Line || original.kind==Kind::Arrow){
+                target=snap({},target);
+                if(len(target)>maxLength)return {};
+                if(len(target)<minimum)target=unit(target)*minimum;
+                return reverse?line(original.kind,fixed+target,fixed):line(original.kind,fixed,fixed+target);
+            }
+            factor=Point(dot(reach,target),cross(reach,target))/squared(reach);
+        }
+        if(!valid(factor) || len(factor)*travel>maxLength)return {};
+        // Rotation changes an open curve's bounding box. Measure the resampled
+        // extrema as well, since they need not fall on the old sample indices.
+        // A rotated box's diagonal can increase by up to sqrt(2). Only rule
+        // out scales below that bound before measuring the new box.
+        const double least=minimum/(std::numbers::sqrt2*diagonal);
+        if(len(factor)<least)factor=unit(factor)*least;
+        Result out=sample(factor);
+        for(int i=0;i<3;++i){
+            const double d=sizeOf(out.outline);
+            if(d>=minimum-1e-9 || !d)break;
+            factor*=(minimum+1e-7)/d;
+            out=sample(factor);
+        }
+        return out;
+    }
+};
 } // namespace Shapes
