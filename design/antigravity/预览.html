@@ -1,0 +1,963 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SpeedyNote 圆点版 — 画图功能界面设计预览（第二稿）</title>
+<style>
+  :root {
+    --page-bg: #ECEEF1;
+    --card-bg: #FFFFFF;
+    --card-border: #C9CCD1;
+    --text-main: #1B1B1B;
+    --text-muted: #5F646D;
+    --accent-light: #1A73E8;
+    --accent-dark: #8AB4F8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
+    background: var(--page-bg);
+    color: var(--text-main);
+    padding: 28px 24px 64px;
+    line-height: 1.5;
+  }
+  .container { max-width: 1120px; margin: 0 auto; }
+
+  .doc-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    padding-bottom: 16px;
+    margin-bottom: 24px;
+    border-bottom: 1px solid var(--card-border);
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .doc-header h1 { font-size: 20px; font-weight: 600; }
+  .doc-header p { font-size: 13px; color: var(--text-muted); margin-top: 4px; }
+  .doc-meta { font-size: 12px; color: var(--text-muted); text-align: right; }
+
+  .scene {
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    border-radius: 10px;
+    padding: 20px 22px 24px;
+    margin-bottom: 24px;
+  }
+  .scene-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+  }
+  .scene-head h2 { font-size: 16px; font-weight: 600; }
+  .scene-head .sub { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+
+  .ctrl-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: #F3F4F6;
+    border: 1px solid #C9CCD1;
+    border-radius: 6px;
+    padding: 2px;
+  }
+  .ctrl-btn {
+    border: none;
+    background: transparent;
+    color: #43484F;
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .ctrl-btn:hover { background: #E6E8EB; color: #1B1B1B; }
+  .ctrl-btn.active {
+    background: #FFFFFF;
+    color: #1A73E8;
+    font-weight: 600;
+    border: 1px solid #C9CCD1;
+  }
+
+  .theme-stack { display: flex; flex-direction: column; gap: 16px; }
+  .theme-label {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-bottom: 6px;
+  }
+  .mono { font-family: Consolas, "Cascadia Mono", monospace; font-size: 11px; }
+
+  /* ===== Simulated SpeedyNote App Window ===== */
+  .sn-window {
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid #C9CCD1;
+    transition: max-width 0.18s ease;
+    margin: 0 auto;
+    width: 100%;
+  }
+  .sn-window.dark { border-color: #4D4D4D; }
+  .sn-window.narrow-760 { max-width: 760px; }
+
+  .sn-titlebar {
+    height: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 12px;
+    font-size: 12px;
+    background: #D9DCE1;
+    color: #1B1B1B;
+  }
+  .dark .sn-titlebar { background: #141517; color: #ECECEC; }
+  .sn-tabs {
+    height: 28px;
+    display: flex;
+    align-items: flex-end;
+    background: #D9DCE1;
+    padding: 0 4px;
+    gap: 2px;
+  }
+  .dark .sn-tabs { background: #141517; }
+  .sn-tab {
+    flex: 1;
+    height: 26px;
+    border-radius: 6px 6px 0 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    color: #43484F;
+    background: transparent;
+    position: relative;
+  }
+  .dark .sn-tab { color: #B4B8BE; }
+  .sn-tab.active { background: #F3F3F3; color: #1B1B1B; }
+  .dark .sn-tab.active { background: #2D2D2D; color: #ECECEC; }
+  .sn-tab.split-inactive { background: #E6E8EB; color: #43484F; }
+  .dark .sn-tab.split-inactive { background: #222326; color: #B4B8BE; }
+
+  .sn-toolbar {
+    height: 44px;
+    background: #F3F3F3;
+    border-bottom: 1px solid #C9CCD1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 8px;
+    gap: 4px;
+    overflow-x: auto;
+    user-select: none;
+  }
+  .dark .sn-toolbar {
+    background: #2D2D2D;
+    border-bottom-color: #4D4D4D;
+  }
+
+  .pen-pill {
+    height: 36px;
+    padding: 0 8px;
+    border-radius: 6px;
+    background: #FFFFFF;
+    border: 1px solid #D9DCE1;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .dark .pen-pill { background: #000000; border-color: #4D4D4D; }
+  .color-dot { width: 14px; height: 14px; border-radius: 50%; display: inline-block; }
+  .color-dot.ring { outline: 2px solid #000000; outline-offset: 2px; }
+  .dark .color-dot.ring { outline-color: #FFFFFF; }
+  .pill-sep { width: 1px; height: 18px; background: #C9CCD1; }
+  .dark .pill-sep { background: #4D4D4D; }
+  .size-dot-wrap {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .size-dot-wrap.selected { border: 1.5px solid #000000; }
+  .dark .size-dot-wrap.selected { border-color: #FFFFFF; }
+  .size-dot { border-radius: 50%; background: #000000; }
+  .dark .size-dot { background: #FFFFFF; }
+
+  .tb-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: #000000;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    position: relative;
+  }
+  .dark .tb-btn { color: #FFFFFF; }
+  .tb-btn:hover { background: #E6E8EB; }
+  .dark .tb-btn:hover { background: #3A3C40; }
+  .tb-btn:active { background: #D9DCE1; }
+  .dark .tb-btn:active { background: #222427; }
+
+  .tb-btn.selected-existing { background: #FFFFFF; border-color: #D9DCE1; }
+  .dark .tb-btn.selected-existing { background: #000000; border-color: #4D4D4D; }
+
+  .tb-btn.shape-btn.checked { background: #FFFFFF; border-color: #1A73E8; }
+  .tb-btn.shape-btn.checked:hover { background: #F7F9FC; }
+  .dark .tb-btn.shape-btn.checked { background: #000000; border-color: #8AB4F8; }
+  .dark .tb-btn.shape-btn.checked:hover { background: #14171C; }
+
+  .new-tag {
+    position: absolute;
+    top: -1px;
+    right: -1px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #1A73E8;
+  }
+  .dark .new-tag { background: #8AB4F8; }
+
+  .tb-text-btn {
+    height: 30px;
+    padding: 0 9px;
+    border-radius: 6px;
+    border: 1px solid #C9CCD1;
+    background: transparent;
+    color: #43484F;
+    font-size: 13px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .dark .tb-text-btn { border-color: #4D4D4D; color: #B4B8BE; }
+  .tb-text-btn.checked { background: #FFFFFF; border-color: #1A73E8; color: #1B1B1B; }
+  .dark .tb-text-btn.checked { background: #000000; border-color: #8AB4F8; color: #ECECEC; }
+
+  .state-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+    margin-top: 14px;
+  }
+  @media (max-width: 780px) { .state-grid { grid-template-columns: 1fr; } }
+  .state-card {
+    border: 1px solid #C9CCD1;
+    border-radius: 8px;
+    padding: 12px 14px;
+    background: #F3F3F3;
+  }
+  .state-card.dark { background: #2D2D2D; border-color: #4D4D4D; color: #ECECEC; }
+  .state-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .state-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+  }
+  .state-cell .hex { font-family: Consolas, monospace; font-size: 10px; opacity: 0.72; }
+  .demo-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid transparent;
+  }
+
+  /* ===== Canvas & Shape Strip (Scene 2) ===== */
+  .sn-workspace {
+    position: relative;
+    height: 236px;
+    background: #D0D0D0;
+    display: flex;
+  }
+  .dark .sn-workspace { background: #3E4044; }
+  .sn-pane {
+    flex: 1;
+    position: relative;
+    background-color: #FFFFFF;
+    background-image: repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 29px,
+      #C5DCF5 29px,
+      #C5DCF5 30px
+    );
+    overflow: hidden;
+  }
+  .sn-pane.inactive-pane { border-left: 1px solid #C9CCD1; }
+  .dark .sn-pane.inactive-pane { border-left-color: #4D4D4D; }
+  .pane-active-bar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: #1A73E8;
+    z-index: 3;
+  }
+  .dark .pane-active-bar { background: #8AB4F8; }
+  .split-divider { width: 6px; background: #D0D0D0; display: none; flex-shrink: 0; }
+  .dark .split-divider { background: #404040; }
+  .is-split .split-divider { display: block; }
+  .pane-right { display: none; }
+  .is-split .pane-right { display: block; }
+
+  .shape-strip {
+    position: absolute;
+    top: 6px;
+    height: 42px;
+    padding: 4px 6px;
+    border-radius: 8px;
+    background: #FFFFFF;
+    border: 1px solid #C9CCD1;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    z-index: 10;
+    user-select: none;
+  }
+  .dark .shape-strip { background: #2B2C2F; border-color: #4D4D4D; }
+  .sh-item {
+    width: 32px;
+    height: 32px;
+    border-radius: 4px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: #000000;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .dark .sh-item { color: #FFFFFF; }
+  .sh-item:hover { background: #E6E8EB; }
+  .dark .sh-item:hover { background: #3A3C40; }
+  .sh-item:active { background: #D9DCE1; }
+  .dark .sh-item:active { background: #222427; }
+  .sh-item.selected { background: #E8F0FE; border-color: #1A73E8; }
+  .dark .sh-item.selected { background: #1F2D42; border-color: #8AB4F8; }
+
+  .sh-sep {
+    width: 1px;
+    height: 18px;
+    background: #D9DCE1;
+    margin: 0 5px;
+    flex-shrink: 0;
+  }
+  .dark .sh-sep { background: #4D4D4D; }
+
+  .hold-toggle {
+    height: 32px;
+    width: 93px;
+    padding: 0 7px;
+    border-radius: 4px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: #6E727A;
+    font-size: 13px;
+    font-family: inherit;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .dark .hold-toggle { color: #9AA0A6; }
+  .hold-toggle:hover { background: #E6E8EB; color: #1B1B1B; }
+  .dark .hold-toggle:hover { background: #3A3C40; color: #ECECEC; }
+  .hold-toggle svg { opacity: 0.5; }
+  .hold-toggle.on { background: #E8F0FE; border-color: #1A73E8; color: #1B1B1B; }
+  .hold-toggle.on:hover { background: #DCE8FC; }
+  .hold-toggle.on svg { opacity: 1; color: #000000; }
+  .dark .hold-toggle.on { background: #1F2D42; border-color: #8AB4F8; color: #ECECEC; }
+  .dark .hold-toggle.on:hover { background: #273954; }
+  .dark .hold-toggle.on svg { opacity: 1; color: #FFFFFF; }
+
+  .pdf-mock {
+    padding: 20px 24px;
+    color: #5F646D;
+    font-size: 12px;
+    line-height: 2.1;
+  }
+  .pdf-mock h4 { font-size: 13px; color: #1B1B1B; margin-bottom: 4px; }
+  .pdf-line { height: 8px; background: #E2E6EC; border-radius: 4px; margin: 12px 0; }
+
+  /* ===== Scene 3: Hold-to-Shape Feedback ===== */
+  .dwell-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 16px;
+  }
+  @media (max-width: 820px) { .dwell-grid { grid-template-columns: 1fr; } }
+  .dwell-card {
+    border: 1px solid #C9CCD1;
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .dwell-card.dark-paper { border-color: #4D4D4D; }
+  .dwell-card-head {
+    padding: 8px 12px;
+    font-size: 12px;
+    display: flex;
+    justify-content: space-between;
+    background: #F7F8FA;
+    border-bottom: 1px solid #C9CCD1;
+    color: #43484F;
+  }
+  .dark-paper .dwell-card-head {
+    background: #2B2C2F;
+    border-bottom-color: #4D4D4D;
+    color: #ECECEC;
+  }
+  .dwell-stage {
+    position: relative;
+    height: 196px;
+    background-color: #FFFFFF;
+    background-image: repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 29px,
+      #C5DCF5 29px,
+      #C5DCF5 30px
+    );
+  }
+  .dark-paper .dwell-stage {
+    background-color: #1E1F22;
+    background-image: repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 29px,
+      #2F333B 29px,
+      #2F333B 30px
+    );
+  }
+
+  .phase-strip {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    margin-top: 14px;
+  }
+  @media (max-width: 780px) { .phase-strip { grid-template-columns: 1fr; } }
+  .phase-box {
+    border: 1px solid #C9CCD1;
+    border-radius: 8px;
+    padding: 12px 14px;
+    background: #FAFAFB;
+  }
+  .phase-box h3 { font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+  .phase-box p { font-size: 12px; color: var(--text-muted); }
+
+  .scrubber-bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 14px;
+    padding: 10px 14px;
+    background: #F7F8FA;
+    border: 1px solid #C9CCD1;
+    border-radius: 8px;
+    flex-wrap: wrap;
+  }
+  .scrubber-bar input[type="range"] { flex: 1; min-width: 180px; accent-color: #1A73E8; }
+  .play-btn {
+    border: 1px solid #C9CCD1;
+    background: #FFFFFF;
+    color: #1B1B1B;
+    border-radius: 6px;
+    padding: 4px 12px;
+    font-size: 12px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .play-btn:hover { background: #E6E8EB; }
+  .time-readout { font-family: Consolas, monospace; font-size: 12px; min-width: 148px; color: #1A73E8; font-weight: 600; }
+
+  .spec-note { font-size: 12px; color: var(--text-muted); margin-top: 10px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <header class="doc-header">
+    <div>
+      <h1>SpeedyNote 圆点版 — 画图功能与停住反馈预览</h1>
+      <p>单文件离线原型，按 100% 逻辑像素与第二稿 <code>方案.md</code> 绘制。界面全部可点击交互验证。</p>
+    </div>
+    <div class="doc-meta">浅色强调色 #1A73E8 / 深色强调色 #8AB4F8<br>零渐变 · 零投影 · 1px 细线分隔</div>
+  </header>
+
+  <!-- ==================== SCENE 1 ==================== -->
+  <section class="scene" id="scene1">
+    <div class="scene-head">
+      <div>
+        <h2>画面一：工具栏加上图形按钮</h2>
+        <div class="sub">新增按钮仅占 1 个图标位（36×36px），放在直线按钮 <code>/</code> 与“实线”之间。可直接点击体验开启/退出。</div>
+      </div>
+      <div class="ctrl-group">
+        <button class="ctrl-btn active" id="s1ToggleBtn" onclick="toggleScene1Checked()">当前：图形按钮未选中（点此切换）</button>
+      </div>
+    </div>
+
+    <div class="theme-stack">
+      <div>
+        <div class="theme-label"><span>浅色模式工具栏（背景 #F3F3F3，底线 1px #C9CCD1）</span><span class="mono">36×36px · radius 6px</span></div>
+        <div class="sn-window" id="s1LightWin"></div>
+      </div>
+      <div>
+        <div class="theme-label"><span>深色模式工具栏（背景 #2D2D2D，底线 1px #4D4D4D）</span><span class="mono">36×36px · radius 6px</span></div>
+        <div class="sn-window dark" id="s1DarkWin"></div>
+      </div>
+    </div>
+
+    <div class="state-grid">
+      <div class="state-card">
+        <div class="mono" style="color:#43484F">浅色四态色值（图标固定 #000000）</div>
+        <div class="state-row" id="s1StatesLight"></div>
+      </div>
+      <div class="state-card dark">
+        <div class="mono" style="color:#B4B8BE">深色四态色值（图标固定 #FFFFFF）</div>
+        <div class="state-row" id="s1StatesDark"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SCENE 2 ==================== -->
+  <section class="scene" id="scene2">
+    <div class="scene-head">
+      <div>
+        <h2>画面二：图形条展开与拖动画图预览</h2>
+        <div class="sub">图形条 322×42px，距工具栏下方 6px，首次默认选中“椭圆”。拖动预览只画 65% 不透明度的图形本身，不画辅助虚线框或锚点。</div>
+      </div>
+      <div class="ctrl-group" id="layoutSwitch">
+        <button class="ctrl-btn active" data-mode="wide" onclick="setLayoutMode('wide')">标准宽窗</button>
+        <button class="ctrl-btn" data-mode="narrow" onclick="setLayoutMode('narrow')">760px 窄窗</button>
+        <button class="ctrl-btn" data-mode="split" onclick="setLayoutMode('split')">760px 左右分屏</button>
+      </div>
+    </div>
+
+    <div class="theme-stack">
+      <div>
+        <div class="theme-label">
+          <span>浅色模式 — 图形条底 #FFFFFF / 边 1px #C9CCD1</span>
+          <span class="mono" id="s2HintLight">锚定：居中对齐图形按钮</span>
+        </div>
+        <div class="sn-window" id="s2LightWin"></div>
+      </div>
+      <div>
+        <div class="theme-label">
+          <span>深色模式 — 图形条底 #2B2C2F / 边 1px #4D4D4D</span>
+          <span class="mono" id="s2HintDark">锚定：居中对齐图形按钮</span>
+        </div>
+        <div class="sn-window dark" id="s2DarkWin"></div>
+      </div>
+    </div>
+    <div class="spec-note">提示：点击图形条里的 6 种图形可切换纸面上的 65% 不透明度拖动预览线；点击右侧“停住变形”开关（18px “歪线 ↓ 直线”图标）可体验等宽文字切换（<code>停住变形</code> ↔ <code>保持手绘</code>）。</div>
+  </section>
+
+  <!-- ==================== SCENE 3 ==================== -->
+  <section class="scene" id="scene3">
+    <div class="scene-head">
+      <div>
+        <h2>画面三：手写停住变形反馈（不遮挡笔尖、写小字不出现）</h2>
+        <div class="sub">笔迹包围盒对角线 ≥ 24px 时生效：0–300ms 静默 → 300–1000ms 外围 r=12px 细环蓄力 → 1000ms 成型且圆环立即消失。</div>
+      </div>
+      <div class="ctrl-group" id="dwellShapeSwitch">
+        <button class="ctrl-btn active" data-dshape="circle" onclick="setDwellShape('circle')">歪圆 → 正圆</button>
+        <button class="ctrl-btn" data-dshape="line" onclick="setDwellShape('line')">歪线 → 直线</button>
+        <button class="ctrl-btn" data-dshape="rect" onclick="setDwellShape('rect')">歪框 → 矩形</button>
+      </div>
+    </div>
+
+    <div class="dwell-grid">
+      <div class="dwell-card">
+        <div class="dwell-card-head">
+          <span>浅色纸面（含深色界面下的白纸）</span>
+          <span class="mono">进度环 #1A73E8 · r=12px · 线宽 2px</span>
+        </div>
+        <div class="dwell-stage" id="dwellLight"></div>
+      </div>
+      <div class="dwell-card dark-paper">
+        <div class="dwell-card-head">
+          <span>深色纸面（深灰底纸张）</span>
+          <span class="mono">进度环 #8AB4F8 · r=12px · 线宽 2px</span>
+        </div>
+        <div class="dwell-stage" id="dwellDark"></div>
+      </div>
+    </div>
+
+    <div class="scrubber-bar">
+      <button class="play-btn" id="playBtn" onclick="togglePlay()">暂停动画</button>
+      <input type="range" id="timeSlider" min="0" max="1250" value="650" oninput="onScrub(this.value)">
+      <span class="time-readout" id="timeReadout">650 ms · 蓄力中</span>
+    </div>
+
+    <div class="phase-strip">
+      <div class="phase-box">
+        <h3>① 门槛与 0 – 300 ms 静默期</h3>
+        <p>笔迹包围盒对角线 &lt; 24px（写小字）永不出现圆环；够大时前 300ms 仍静默过滤顿笔。</p>
+      </div>
+      <div class="phase-box">
+        <h3>② 300 – 1000 ms · 外围蓄力环</h3>
+        <p>以笔尖为圆心画半径 12px、线宽 2px 空心进度弧，中心净空 22px 绝不挡住笔尖。</p>
+      </div>
+      <div class="phase-box">
+        <h3>③ 1000 ms · 规整成型</h3>
+        <p>手绘线立即替换为标准图形，圆环同一帧直接消失（0ms，不做扩大淡出，不做按住微调）。</p>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+/* ===== Toolbar & Shape SVGs (exact copies of antigravity/toolbar/*.svg using currentColor) ===== */
+const SVG_SHAPE = `<svg viewBox="0 0 24 24" width="20" height="20"><path d="M12.3 8.8 L9 3 L3 13.5 L8.5 13.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="16" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>`;
+const SVG_LINE = `<svg viewBox="0 0 24 24" width="18" height="18"><line x1="5" y1="19" x2="19" y2="5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
+const SVG_ARROW = `<svg viewBox="0 0 24 24" width="18" height="18"><line x1="5" y1="19" x2="18.5" y2="5.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><polyline points="11.5,5 19,5 19,12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const SVG_CIRCLE = `<svg viewBox="0 0 24 24" width="18" height="18"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/></svg>`;
+const SVG_ELLIPSE = `<svg viewBox="0 0 24 24" width="18" height="18"><ellipse cx="12" cy="12" rx="9" ry="5.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>`;
+const SVG_RECT = `<svg viewBox="0 0 24 24" width="18" height="18"><rect x="3.5" y="5.5" width="17" height="13" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>`;
+const SVG_TRIANGLE = `<svg viewBox="0 0 24 24" width="18" height="18"><polygon points="12,4 20.5,19 3.5,19" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>`;
+const SVG_HOLD = `<svg viewBox="0 0 24 24" width="18" height="18"><polyline points="3,7.5 7.5,4 12,8 16.5,4 21,7.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><line x1="12" y1="10.5" x2="12" y2="15.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><polyline points="9.5,13.5 12,16 14.5,13.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><line x1="3" y1="19.5" x2="21" y2="19.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
+
+/* Existing SpeedyNote toolbar icons */
+const EX_PEN = `<svg viewBox="0 0 24 24" width="18" height="18"><path d="M4 20 L8 11 L15 4 L20 9 L13 16 Z" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="white" opacity="0.7"/></svg>`;
+const EX_HL = `<svg viewBox="0 0 24 24" width="18" height="18"><path d="M6 17 L14 9 L18 13 L10 21 Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><line x1="4" y1="20" x2="11" y2="20" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
+const EX_ERASER = `<svg viewBox="0 0 24 24" width="18" height="18"><path d="M7 18 L15 10 L19 14 L13 20 L7 20 Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M10 15 L15 10 L19 14 L14 19 Z" fill="currentColor"/></svg>`;
+const EX_SLASH = `<svg viewBox="0 0 24 24" width="18" height="18"><line x1="5" y1="19" x2="19" y2="5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
+const EX_LASSO = `<svg viewBox="0 0 24 24" width="18" height="18"><ellipse cx="12" cy="10.5" rx="7" ry="5.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10.5" cy="16.5" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/><line x1="12" y1="18" x2="14" y2="21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
+const EX_IMG = `<svg viewBox="0 0 24 24" width="18" height="18"><rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8.5" cy="9" r="1.5" fill="currentColor"/><polyline points="4,17 9,12 13,16 16,13 20,17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>`;
+const EX_QUOTE = `<svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 11 H10 V17 H5 Z M5 11 C5 7 7 6 10 6" fill="currentColor"/><path d="M14 11 H19 V17 H14 Z M14 11 C14 7 16 6 19 6" fill="currentColor"/></svg>`;
+const EX_FONT = `<svg viewBox="0 0 24 24" width="18" height="18"><path d="M6 19 L12 5 L18 19 M8.5 14 H15.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const EX_PAN = `<svg viewBox="0 0 24 24" width="18" height="18"><line x1="12" y1="4" x2="12" y2="20" stroke="currentColor" stroke-width="2"/><line x1="4" y1="12" x2="20" y2="12" stroke="currentColor" stroke-width="2"/><polyline points="9,7 12,4 15,7" fill="none" stroke="currentColor" stroke-width="2"/><polyline points="9,17 12,20 15,17" fill="none" stroke="currentColor" stroke-width="2"/><polyline points="7,9 4,12 7,15" fill="none" stroke="currentColor" stroke-width="2"/><polyline points="17,9 20,12 17,15" fill="none" stroke="currentColor" stroke-width="2"/></svg>`;
+const EX_UNDO = `<svg viewBox="0 0 24 24" width="18" height="18"><path d="M8 9 L4 13 L8 17 M4 13 H14 C17.5 13 19.5 15 19.5 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const EX_REDO = `<svg viewBox="0 0 24 24" width="18" height="18"><path d="M16 9 L20 13 L16 17 M20 13 H10 C6.5 13 4.5 15 4.5 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const EX_HAND = `<svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 12 V6 M9.5 12 V7.5 M14.5 12 V7.5 M17 13 V9.5 M9.5 12 L7.5 14.5 C7 15.5 8 19 12 19 C15.5 19 17 16.5 17 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+const SHAPES = [
+  { id: "line", label: "直线", svg: SVG_LINE },
+  { id: "arrow", label: "箭头", svg: SVG_ARROW },
+  { id: "circle", label: "圆", svg: SVG_CIRCLE },
+  { id: "ellipse", label: "椭圆", svg: SVG_ELLIPSE },
+  { id: "rect", label: "矩形", svg: SVG_RECT },
+  { id: "triangle", label: "三角形", svg: SVG_TRIANGLE }
+];
+
+let state = {
+  s1Checked: false,
+  selectedShape: "ellipse",
+  holdOn: true,
+  layoutMode: "wide",
+  dwellShape: "circle",
+  dwellTime: 650,
+  playing: true
+};
+
+function buildToolbarHTML(isDark, shapeChecked, showDotBadge, compactMode) {
+  const red = isDark ? "#FF6B4A" : "#FF0000";
+  const blue = isDark ? "#64B5F6" : "#0000FF";
+  const ink = isDark ? "#FFFFFF" : "#000000";
+  return `
+    <div class="sn-toolbar">
+      <div class="pen-pill">
+        <span style="display:inline-flex;color:${ink}">${EX_PEN}</span>
+        <span class="color-dot" style="background:${red}"></span>
+        <span class="color-dot" style="background:${blue}"></span>
+        <span class="color-dot ring" style="background:${ink}"></span>
+        <span class="pill-sep"></span>
+        <span class="size-dot-wrap selected"><span class="size-dot" style="width:4px;height:4px"></span></span>
+        <span class="size-dot-wrap"><span class="size-dot" style="width:6px;height:6px"></span></span>
+        <span class="size-dot-wrap"><span class="size-dot" style="width:8px;height:8px"></span></span>
+      </div>
+      <button class="tb-btn" title="荧光笔">${EX_HL}</button>
+      <button class="tb-btn" title="橡皮擦">${EX_ERASER}</button>
+      <button class="tb-btn" title="直线">${EX_SLASH}</button>
+      <button class="tb-btn shape-btn ${shapeChecked ? "checked" : ""}" title="${shapeChecked ? "退出画图形" : "画图形"}" onclick="${showDotBadge ? "toggleScene1Checked()" : ""}">
+        ${SVG_SHAPE}
+        ${showDotBadge ? '<span class="new-tag" title="新增图形按钮"></span>' : ""}
+      </button>
+      <span class="tb-text-btn">实线</span>
+      <button class="tb-btn" title="套索">${EX_LASSO}</button>
+      <span class="tb-text-btn checked">包含图片</span>
+      <button class="tb-btn" title="插入图片">${EX_IMG}</button>
+      ${compactMode ? "" : `
+        <button class="tb-btn" title="批注">${EX_QUOTE}</button>
+        <button class="tb-btn" title="文字">${EX_FONT}</button>
+      `}
+      <button class="tb-btn" title="平移">${EX_PAN}</button>
+      <button class="tb-btn" title="撤销">${EX_UNDO}</button>
+      <button class="tb-btn" title="重做">${EX_REDO}</button>
+      <button class="tb-btn selected-existing" title="触控手势">${EX_HAND}</button>
+    </div>
+  `;
+}
+
+function renderScene1() {
+  const btn = document.getElementById("s1ToggleBtn");
+  btn.textContent = state.s1Checked ? "当前：图形按钮已选中（点此切换）" : "当前：图形按钮未选中（点此切换）";
+
+  document.getElementById("s1LightWin").innerHTML = buildToolbarHTML(false, state.s1Checked, true, false);
+  document.getElementById("s1DarkWin").innerHTML = buildToolbarHTML(true, state.s1Checked, true, false);
+
+  const lightStates = [
+    { name: "普通", bg: "transparent", border: "transparent", hex: "transparent" },
+    { name: "悬停", bg: "#E6E8EB", border: "transparent", hex: "#E6E8EB" },
+    { name: "按下", bg: "#D9DCE1", border: "transparent", hex: "#D9DCE1" },
+    { name: "选中", bg: "#FFFFFF", border: "#1A73E8", hex: "#FFF / #1A73E8" }
+  ];
+  const darkStates = [
+    { name: "普通", bg: "transparent", border: "transparent", hex: "transparent" },
+    { name: "悬停", bg: "#3A3C40", border: "transparent", hex: "#3A3C40" },
+    { name: "按下", bg: "#222427", border: "transparent", hex: "#222427" },
+    { name: "选中", bg: "#000000", border: "#8AB4F8", hex: "#000 / #8AB4F8" }
+  ];
+  document.getElementById("s1StatesLight").innerHTML = lightStates.map(s => `
+    <div class="state-cell">
+      <div class="demo-btn" style="background:${s.bg};border-color:${s.border};color:#000000">${SVG_SHAPE}</div>
+      <span>${s.name}</span>
+      <span class="hex">${s.hex}</span>
+    </div>
+  `).join("");
+  document.getElementById("s1StatesDark").innerHTML = darkStates.map(s => `
+    <div class="state-cell">
+      <div class="demo-btn" style="background:${s.bg};border-color:${s.border};color:#FFFFFF">${SVG_SHAPE}</div>
+      <span>${s.name}</span>
+      <span class="hex">${s.hex}</span>
+    </div>
+  `).join("");
+}
+
+function toggleScene1Checked() {
+  state.s1Checked = !state.s1Checked;
+  renderScene1();
+}
+
+/* ===== Render Scene 2 (Pure 65% shape preview ONLY, zero bounding boxes or anchors) ===== */
+function buildPreviewSVG(shapeId, isSplit) {
+  const cx = isSplit ? 185 : 370;
+  const ink = "#1B1B1B";
+  const strokeOp = "0.65";
+  let body = "";
+
+  if (shapeId === "line") {
+    body = `<line x1="${cx - 90}" y1="150" x2="${cx + 90}" y2="150" stroke="${ink}" stroke-width="2.5" stroke-opacity="${strokeOp}" stroke-linecap="round"/>`;
+  } else if (shapeId === "arrow") {
+    body = `
+      <line x1="${cx - 80}" y1="176" x2="${cx + 76}" y2="108" stroke="${ink}" stroke-width="2.5" stroke-opacity="${strokeOp}" stroke-linecap="round"/>
+      <polyline points="${cx + 60},104 ${cx + 78},107 ${cx + 68},123" fill="none" stroke="${ink}" stroke-width="2.5" stroke-opacity="${strokeOp}" stroke-linecap="round" stroke-linejoin="round"/>
+    `;
+  } else if (shapeId === "circle") {
+    body = `<circle cx="${cx}" cy="148" r="52" fill="none" stroke="${ink}" stroke-width="2.5" stroke-opacity="${strokeOp}"/>`;
+  } else if (shapeId === "ellipse") {
+    body = `<ellipse cx="${cx}" cy="148" rx="82" ry="42" fill="none" stroke="${ink}" stroke-width="2.5" stroke-opacity="${strokeOp}"/>`;
+  } else if (shapeId === "rect") {
+    body = `<rect x="${cx - 84}" y="102" width="168" height="92" fill="none" stroke="${ink}" stroke-width="2.5" stroke-opacity="${strokeOp}"/>`;
+  } else if (shapeId === "triangle") {
+    body = `<polygon points="${cx},98 ${cx + 72},198 ${cx - 72},198" fill="none" stroke="${ink}" stroke-width="2.5" stroke-opacity="${strokeOp}" stroke-linejoin="round"/>`;
+  }
+
+  return `<svg width="100%" height="236" style="display:block;position:relative;z-index:2">${body}</svg>`;
+}
+
+function buildScene2Window(isDark) {
+  const isSplit = state.layoutMode === "split";
+  const isNarrow = state.layoutMode === "narrow" || isSplit;
+  const stripLeft = isSplit ? "left: 50%; transform: translateX(-50%);" : (isNarrow ? "left: 196px;" : "left: 332px;");
+
+  const shapeButtons = SHAPES.map(s => `
+    <button class="sh-item ${state.selectedShape === s.id ? "selected" : ""}" title="${s.label}" onclick="selectShape('${s.id}')">${s.svg}</button>
+  `).join("");
+
+  const holdTitle = state.holdOn ? "画完停 1 秒自动变标准图形（点击关闭）" : "已关闭停住变形（点击开启）";
+  const holdText = state.holdOn ? "停住变形" : "保持手绘";
+
+  return `
+    <div class="sn-titlebar">
+      <span>← &nbsp; ⊞ &nbsp; ▤</span>
+      <span style="font-weight:600">微积分笔记</span>
+      <span>⤢ &nbsp; ⋮</span>
+    </div>
+    <div class="sn-tabs">
+      <div class="sn-tab active">微积分笔记</div>
+      <div class="sn-tab ${isSplit ? "split-inactive" : ""}">第 4 章课件.pdf</div>
+    </div>
+    ${buildToolbarHTML(isDark, true, false, isNarrow)}
+    <div class="sn-workspace ${isSplit ? "is-split" : ""}">
+      <div class="sn-pane">
+        ${isSplit ? '<div class="pane-active-bar"></div>' : ""}
+        <div class="shape-strip" style="${stripLeft}">
+          ${shapeButtons}
+          <span class="sh-sep"></span>
+          <button class="hold-toggle ${state.holdOn ? "on" : ""}" title="${holdTitle}" onclick="toggleHold()">
+            ${SVG_HOLD}<span>${holdText}</span>
+          </button>
+        </div>
+        ${buildPreviewSVG(state.selectedShape, isSplit)}
+      </div>
+      <div class="split-divider"></div>
+      <div class="sn-pane pane-right inactive-pane">
+        <div class="pdf-mock">
+          <h4>第 4 章 课件参考（非激活半屏）</h4>
+          <div class="pdf-line" style="width:82%"></div>
+          <div class="pdf-line" style="width:68%"></div>
+          <div class="pdf-line" style="width:90%"></div>
+          <div class="pdf-line" style="width:55%"></div>
+          <div style="margin-top:16px;font-size:11px;color:#6E727A">图形条严格夹紧在左侧激活半屏内（322px &lt; 376px），绝不跨中线遮挡右侧课件。</div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderScene2() {
+  const isNarrow = state.layoutMode === "narrow" || state.layoutMode === "split";
+  const lWin = document.getElementById("s2LightWin");
+  const dWin = document.getElementById("s2DarkWin");
+  lWin.className = "sn-window" + (isNarrow ? " narrow-760" : "");
+  dWin.className = "sn-window dark" + (isNarrow ? " narrow-760" : "");
+  lWin.innerHTML = buildScene2Window(false);
+  dWin.innerHTML = buildScene2Window(true);
+
+  const hintMap = {
+    wide: "标准宽窗：322×42px 单行，居中对齐图形按钮",
+    narrow: "760px 窄窗：322×42px 单行不折行，左右保留 ≥8px 安全距",
+    split: "760px 左右分屏：单半屏 376px，图形条完整落在激活半屏内"
+  };
+  document.getElementById("s2HintLight").textContent = hintMap[state.layoutMode];
+  document.getElementById("s2HintDark").textContent = hintMap[state.layoutMode];
+
+  document.querySelectorAll("#layoutSwitch .ctrl-btn").forEach(b => {
+    b.classList.toggle("active", b.dataset.mode === state.layoutMode);
+  });
+}
+
+function selectShape(id) { state.selectedShape = id; renderScene2(); }
+function toggleHold() { state.holdOn = !state.holdOn; renderScene2(); }
+function setLayoutMode(mode) { state.layoutMode = mode; renderScene2(); }
+
+/* ===== Render Scene 3: Hold-to-Shape Dwell Feedback (instant disappear at 1000ms) ===== */
+function renderDwellStage(containerId, isDarkPaper) {
+  const t = state.dwellTime;
+  const ink = isDarkPaper ? "#ECECEC" : "#1B1B1B";
+  const accent = isDarkPaper ? "#8AB4F8" : "#1A73E8";
+  const trackOp = isDarkPaper ? "0.22" : "0.16";
+  const snapped = t >= 1000;
+
+  let handMarkup = "";
+  let cleanMarkup = "";
+  let tipX = 278, tipY = 102;
+
+  if (state.dwellShape === "circle") {
+    tipX = 282; tipY = 98;
+    handMarkup = `<path d="M282,98 C280,62 246,40 206,44 C166,48 142,76 146,112 C150,148 184,164 224,158 C260,152 286,128 282,98" fill="none" stroke="${ink}" stroke-width="2.5" stroke-linecap="round"/>`;
+    cleanMarkup = `<circle cx="214" cy="100" r="60" fill="none" stroke="${ink}" stroke-width="2.5"/>`;
+  } else if (state.dwellShape === "line") {
+    tipX = 330; tipY = 98;
+    handMarkup = `<path d="M96,104 C135,96 176,108 214,100 C252,92 292,106 330,98" fill="none" stroke="${ink}" stroke-width="2.5" stroke-linecap="round"/>`;
+    cleanMarkup = `<line x1="96" y1="100" x2="330" y2="100" stroke="${ink}" stroke-width="2.5" stroke-linecap="round"/>`;
+  } else {
+    tipX = 304; tipY = 148;
+    handMarkup = `<path d="M128,54 L302,48 L308,146 L124,152 L128,54" fill="none" stroke="${ink}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`;
+    cleanMarkup = `<rect x="126" y="50" width="178" height="98" fill="none" stroke="${ink}" stroke-width="2.5"/>`;
+  }
+
+  let ringMarkup = "";
+  if (t >= 300 && t < 1000) {
+    const p = (t - 300) / 700;
+    const r = 12;
+    const circ = 2 * Math.PI * r;
+    const offset = circ * (1 - p);
+    ringMarkup = `
+      <circle cx="${tipX}" cy="${tipY}" r="${r}" fill="none" stroke="${accent}" stroke-opacity="${trackOp}" stroke-width="2"/>
+      <circle cx="${tipX}" cy="${tipY}" r="${r}" fill="none" stroke="${accent}" stroke-width="2" stroke-linecap="round"
+        stroke-dasharray="${circ.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}"
+        transform="rotate(-90 ${tipX} ${tipY})"/>
+    `;
+  }
+
+  const tipCursor = `<circle cx="${tipX}" cy="${tipY}" r="2.2" fill="${ink}"/>`;
+  const phaseText = t < 300 ? "0–300ms 静默期（无环）" : (t < 1000 ? `300–1000ms 蓄力中（${Math.round((t - 300) / 7)}%）` : "1000ms 已规整成型（圆环直接消失）");
+
+  document.getElementById(containerId).innerHTML = `
+    <svg viewBox="0 0 430 196" width="100%" height="196" style="display:block">
+      ${snapped ? cleanMarkup : handMarkup}
+      ${ringMarkup}
+      ${tipCursor}
+      <text x="14" y="182" font-size="11" fill="${isDarkPaper ? "#9AA0A6" : "#5F646D"}" font-family="Segoe UI, Microsoft YaHei UI, sans-serif">${phaseText}</text>
+    </svg>
+  `;
+}
+
+function renderScene3() {
+  renderDwellStage("dwellLight", false);
+  renderDwellStage("dwellDark", true);
+  const t = Math.round(state.dwellTime);
+  document.getElementById("timeSlider").value = t;
+  const label = t < 300 ? "静默期" : (t < 1000 ? "外围环蓄力" : "已成型（圆环消失）");
+  document.getElementById("timeReadout").textContent = `${t} ms · ${label}`;
+  document.querySelectorAll("#dwellShapeSwitch .ctrl-btn").forEach(b => {
+    b.classList.toggle("active", b.dataset.dshape === state.dwellShape);
+  });
+}
+
+function setDwellShape(s) {
+  state.dwellShape = s;
+  state.dwellTime = 0;
+  renderScene3();
+}
+function onScrub(v) {
+  state.playing = false;
+  document.getElementById("playBtn").textContent = "播放动画";
+  state.dwellTime = Number(v);
+  renderScene3();
+}
+function togglePlay() {
+  state.playing = !state.playing;
+  document.getElementById("playBtn").textContent = state.playing ? "暂停动画" : "播放动画";
+}
+
+let lastTs = performance.now();
+function tick(now) {
+  const dt = now - lastTs;
+  lastTs = now;
+  if (state.playing) {
+    state.dwellTime += dt * 0.55;
+    if (state.dwellTime > 1250) state.dwellTime = 0;
+    renderScene3();
+  }
+  requestAnimationFrame(tick);
+}
+
+renderScene1();
+renderScene2();
+renderScene3();
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
