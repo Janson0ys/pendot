@@ -61,7 +61,7 @@ PenDot 是 SpeedyNote 2.0.0-alpha1 的 Qt 6.12.1 插件：装进程序后用事�
 - 第 6 条：先看工具栏底部的多层灰线能不能用样式表去掉；是 SpeedyNote 在代码里画的就不做，在汇报里说明。
 其余各条不做。
 
-应用图标：`design/make_icon.py` 现在画的是旧图标。改成直接读取 `design/antigravity/icon/B.svg` 和 `B-small.svg`（32 像素及以下用后者），生成 `SpeedyNote.ico`（16、20、24、32、40、48、64、96、128、256）和 `icon.h`。本机 Python 有 Pillow 和 pymupdf（`import pymupdf` 可以渲染 SVG），解释器用 PATH 上的 `python`；沙箱里没有这两个包就只改脚本，在汇报里写明没跑。`design/icon.svg`、`design/icon-small.svg` 是旧图标，脚本不再读它们，文件由 Claude 清理。
+应用图标：`design/make_icon.py` 现在画的是旧图标。改成直接读取 `design/antigravity/icon/A.svg` 和 `A-small.svg`（32 像素及以下用后者；`方案.md` 第一节推荐的是 B，用户最后选了 A），生成 `SpeedyNote.ico`（16、20、24、32、40、48、64、96、128、256）和 `icon.h`。本机 Python 有 Pillow 和 pymupdf（`import pymupdf` 可以渲染 SVG），解释器用 PATH 上的 `python`；沙箱里没有这两个包就只改脚本，在汇报里写明没跑。`design/icon.svg`、`design/icon-small.svg` 是旧图标，脚本不再读它们，文件由 Claude 清理。
 
 ## 代码要求
 - 沿用现有风格：紧凑、少而准的英文注释，只解释为什么。不留调试输出、不留没用到的代码、不加配置项。
