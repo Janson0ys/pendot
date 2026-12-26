@@ -22,6 +22,16 @@ class WorkArea {
     }
 public:
     QRect work;
+    static QWidget *windowAt(QScreen *screen,QPoint p){
+        // Use the pen event, not the mouse cursor. Only the offset from the
+        // monitor origin is scaled on a mixed-DPI Windows desktop.
+        const QPoint origin=screen->geometry().topLeft();
+        const QPoint px=origin+(p-origin)*screen->devicePixelRatio();
+        // What a click here would reach: skips the input-transparent drag layer
+        // and cloaked system windows. Another program's window stops the search.
+        const HWND hit=GetAncestor(WindowFromPoint({px.x(),px.y()}),GA_ROOTOWNER);
+        return QWidget::find(reinterpret_cast<WId>(hit));
+    }
     explicit WorkArea(QScreen *s):work(s->availableGeometry()){
         // Windows keeps monitor origins in desktop pixels at every Qt scale.
         const QPoint origin=s->geometry().topLeft();

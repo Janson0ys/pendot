@@ -11,8 +11,6 @@ class Document;
 Q_DECLARE_OPAQUE_POINTER(Document*)
 
 static QList<QPointer<QWidget>> openWindows;
-static bool makingWindow=false;
-static bool creatingNoteWindow(){return makingWindow;}
 static QList<QWidget*> noteWindows(){
     QList<QWidget*> out;
     for(const auto &w:openWindows)if(w)out<<w.data();
@@ -28,24 +26,31 @@ static QList<QWidget*> papersIn(QWidget *w){
     }
     return out;
 }
-static QTabBar *paperBar(QWidget *v){
-    auto *stack=qobject_cast<QStackedWidget*>(v->parentWidget());
-    if(!stack || stack->indexOf(v)<0)return nullptr;
-    auto *split=qobject_cast<QSplitter*>(stack->parentWidget());
-    if(!split)return nullptr;
-    return tabBars(v->window()).value(split->indexOf(stack)==0?0:1);
-}
+// Resolve the bar and its index together. Look them up again after any
+// operation that can add, close or move tabs.
+struct PaperTab {
+    QStackedWidget *stack;
+    QTabBar *bar=nullptr;
+    int index=-1;
+    explicit PaperTab(QWidget *v):stack(v?qobject_cast<QStackedWidget*>(v->parentWidget()):nullptr){
+        if(!stack)return;
+        index=stack->indexOf(v);
+        if(index<0)return;
+        if(auto *split=qobject_cast<QSplitter*>(stack->parentWidget()))
+            bar=tabBars(v->window()).value(split->indexOf(stack)==0?0:1);
+    }
+    bool modified()const{return bar->tabText(index).startsWith("* ");}
+};
 static void frontWindow(QWidget *w){
     if(w->isMinimized())w->setWindowState(w->windowState() & ~Qt::WindowMinimized);
     if(w->isHidden())w->show();
     w->raise();w->activateWindow();
 }
 static bool selectPaper(QWidget *v){
-    auto *b=v?paperBar(v):nullptr;
-    if(!b)return false;
-    auto *stack=static_cast<QStackedWidget*>(v->parentWidget());
-    b->setCurrentIndex(stack->indexOf(v));
-    if(stack->currentWidget()!=v || !paneReady(v))return false;
+    const PaperTab tab(v);
+    if(!tab.bar)return false;
+    tab.bar->setCurrentIndex(tab.index);
+    if(tab.stack->currentWidget()!=v || !paneReady(v))return false;
     v->setFocus(Qt::OtherFocusReason);
     return true;
 }
@@ -72,9 +77,9 @@ struct Notebook {
         if(!f.open(QIODevice::ReadOnly))return b;
         const auto manifest=QJsonDocument::fromJson(f.readAll()).object();
         b.id=manifest.value("notebook_id").toString();
-        b.validBundle=!b.id.isEmpty() && !manifest.value("mode").toString().isEmpty();
-        if(manifest.value("mode").toString()!="edgeless")
-            b.page=manifest.value("last_accessed_page").toInt(-1);
+        const auto mode=manifest.value("mode").toString();
+        b.validBundle=!b.id.isEmpty() && !mode.isEmpty();
+        if(mode!="edgeless")b.page=manifest.value("last_accessed_page").toInt(-1);
         return b;
     }
     static Notebook recent(){
@@ -232,16 +237,13 @@ static void resolveDuplicate(QWidget *original,QWidget *copy,QPointer<QWidget> p
         copy->setEnabled(true);
         if(!original)return;
         auto *w=copy->window();
-        auto *bar=paperBar(copy);
-        if(!bar || papersIn(w).size()<2)return;
-        auto *stack=static_cast<QStackedWidget*>(copy->parentWidget());
-        const int i=stack->indexOf(copy);
-        if(bar->tabText(i).startsWith("* "))return;
+        const PaperTab tab(copy);
+        if(!tab.bar || papersIn(w).size()<2 || tab.modified())return;
         auto *active=activePaper(w);
         const bool wasActive=active==copy;
-        if(active && active->parentWidget()==stack)
-            QMetaObject::invokeMethod(w,"removeTabAt",Qt::DirectConnection,Q_ARG(int,i));
-        if(duplicate)QMetaObject::invokeMethod(bar,"tabCloseRequested",Qt::DirectConnection,Q_ARG(int,i));
+        if(active && active->parentWidget()==tab.stack)
+            QMetaObject::invokeMethod(w,"removeTabAt",Qt::DirectConnection,Q_ARG(int,tab.index));
+        if(duplicate)QMetaObject::invokeMethod(tab.bar,"tabCloseRequested",Qt::DirectConnection,Q_ARG(int,tab.index));
         if(!duplicate && wasActive && prior)selectPaper(prior);
         if(original)activatePaper(original);
     });
