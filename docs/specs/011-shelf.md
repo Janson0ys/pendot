@@ -8,11 +8,11 @@
 - `Launcher` 第一次显示时，在它的 `centralWidget()` 上放一个 `PenDotShelf`，铺满，跟着缩放。已实测：不产生新的原生窗口，淡入淡出、Esc 返回照旧。原来的书架留在下面不动，不删不改它的控件。
 - 找不到需要的东西（`TimelineModel`、`centralWidget()`）就什么都不装，用户看到原来的书架。
 - 读「最近打开」：`TimelineModel` 按 `roleNames()` 取 `bundlePath`、`lastAccessed`。里面不在书库目录下的笔记，就是「书库外」。它的 `dataReloaded()` 触发重新读取。
-- 打开笔记：`Library::prepareOpen` → 对 `Launcher` 调 `notebookSelected(QString)`。已经开着的笔记不要动它的文件，直接调，`routing.h` 会把那个窗口提到前面。
+- 打开笔记：`Library::prepareOpen` → 对 `Launcher` 调 `notebookSelected(QString)`。已经开着的笔记不要动它的文件，直接调，`routing.h` 会把那个窗口提到前面。判断开没开用 `findPaper`：只给路径查到的就是这一本；只给编号查到的是另一本编号相同的，把它传进 `prepareOpen` 的 `open`，打开前换编号。
 - 导出：对 `StarredView` 调 `exportToPdfRequested(QStringList)`、`exportToSnbxRequested(QStringList)`。开着而且有改动的先保存。
 - 返回：`Launcher` 的 `returnToMainWindowRequested()`。
 - 书库目录：`preferences.ini` 的 `shelf/root`，没有就是 `D:\SpeedyNotes`，没有 D 盘用「文档」里的 `SpeedyNotes`。环境变量 `SN_PENDOT_LIBRARY` 优先，测试用。`shelf/root` 设过、现在却找不到（硬盘没接上），显示「找不到书库 …」，不能写，也不能另建一个空的。
-- 扫描和画封面都在工作线程，结果回主线程时先核对是不是最新一次。书架显示、窗口激活、每次操作以后重新扫描，保持滚动位置、选中项、当前文件夹。
+- 扫描和画封面都在工作线程（封面每次只排看得见的和前后各一屏，滚走了的不再画），结果回主线程时先核对是不是最新一次。书架显示、窗口激活、每次操作以后重新扫描，保持滚动位置、选中项、当前文件夹。
 
 ## 动文件之前先关笔记
 改名、移动、删除、移进书库涉及的笔记（文件夹里的也算）只要开着：保存 → 确认存了 → 关掉 → 确认关了 → 再动文件。书架在前面时笔记窗口是隐藏的，已实测 `saveDocument`、`tabCloseRequested`、最后一个标签 `close()` 整个窗口都能用。任何一步没成就停下，文件不动，提示「「X」没能保存，没有移动」。关掉以后不自动重新打开，在提示里说明：「已移动，「X」已保存并关闭」。
@@ -59,7 +59,7 @@
 **移动到**（`PenDotMove`，`.tree`、`.ok`）：文件夹树，最上面是「书架」，可以在里面新建文件夹。不能选的变灰。
 **导入** 菜单：PDF…（能选多个）；SNBX 笔记包…（发 `FloatingActionButton` 的 `importPackage()`，`BatchImportDialog` 出现时把目标文件夹填成当前文件夹）。导入一个 PDF 就直接打开，多个就留在书架上并提示数量。
 **删除**：笔记不确认，直接进回收站，提示条带「撤销」（`PenDotShelf.toast`、`PenDotShelf.undo`）。文件夹里有东西时先问「「电路」和里面的 6 本笔记会一起移进回收站」。「彻底删除」和「清空回收站」必须问，写明「找不回来」，默认按钮是取消。这几个确认框都叫 `PenDotAsk`，确认按钮 `PenDotAsk.ok`。
-**移动、改名、副本** 成功也用提示条说一句；移动也能撤销（移回去）。
+**移动、改名、副本** 成功也用提示条说一句；移动也能撤销：按原来的文件夹分组移回去，有一组没成就说明是哪几本。
 **慢的操作**（复制、导入、跨盘移进来）在工作线程做，期间提示条写「正在复制…」，别的文件操作不能点，书架还能滚动。关窗口要等它做完。
 
 **换回原来的书架**：`shelf/native` 记住，立刻收起新书架。原书架左栏最下面放一个「圆点书架」按钮 `PenDotShelfBack` 换回来。
