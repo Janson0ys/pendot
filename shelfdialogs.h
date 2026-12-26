@@ -14,13 +14,27 @@
 #include <QSettings>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+#include <memory>
 #include <optional>
 
 namespace Shelf {
 class FolderTree:public QTreeWidget {
+    // The branch and the name are separate cells; one shape behind both keeps the row whole.
+    void backdrop(QPainter *p,const QRect &r,const QModelIndex &index)const{
+        if(!selectionModel()->isSelected(index))return;
+        const auto c=Colors::current();
+        p->save();p->setClipRect(r);p->setRenderHint(QPainter::Antialiasing);p->setPen(Qt::NoPen);p->setBrush(plain?c.hover:c.card);
+        p->drawRoundedRect(QRect(0,r.y(),viewport()->width(),r.height()),6,6);
+        p->restore();
+    }
+    void drawRow(QPainter *p,const QStyleOptionViewItem &option,const QModelIndex &index)const override{
+        backdrop(p,QRect(0,option.rect.y(),viewport()->width(),option.rect.height()),index);
+        QTreeWidget::drawRow(p,option,index);
+    }
     void drawBranches(QPainter *p,const QRect &r,const QModelIndex &index)const override{
         const auto c=Colors::current();
         const int step=qMax(indentation(),1),x=r.right()-step/2;
+        backdrop(p,r,index);   // covers the accent bar Windows puts there
         p->save();p->setPen(c.line);
         for(int i=x-step;i>=r.left();i-=step)p->drawLine(i,r.top(),i,r.bottom());
         if(model()->hasChildren(index))
@@ -28,7 +42,36 @@ class FolderTree:public QTreeWidget {
         p->restore();
     }
 public:
+    bool plain=false;   // on a card, where the card colour would not show
     using QTreeWidget::QTreeWidget;
+};
+class Menu final:public QMenu {
+    // A style sheet has no way to colour one item.
+    void paintEvent(QPaintEvent *e)override{
+        QMenu::paintEvent(e);
+        const auto c=Colors::current();
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        for(auto *a:actions())if(a->property("warning").toBool()){
+            const auto r=actionGeometry(a);
+            p.setPen(Qt::NoPen);p.setBrush(activeAction()==a?c.hover:c.card);p.drawRoundedRect(r,4,4);
+            p.setPen(c.warn);p.drawText(r.adjusted(20,0,-20,0),Qt::AlignVCenter,a->text());
+        }
+    }
+public:
+    using QMenu::QMenu;
+};
+// Dims the shelf behind a dialog, so a white card does not melt into white pages.
+class Veil final:public QWidget {
+    void paintEvent(QPaintEvent *)override{QPainter(this).fillRect(rect(),QColor(0,0,0,Colors::current().dark()?120:64));}
+    bool eventFilter(QObject *o,QEvent *e)override{
+        if(e->type()==QEvent::Resize)setGeometry(static_cast<QWidget*>(o)->rect());
+        return false;
+    }
+public:
+    explicit Veil(QWidget *parent):QWidget(parent){
+        parent->installEventFilter(this);setGeometry(parent->rect());show();
+    }
 };
 
 inline QHash<QString,QTreeWidgetItem*> fillTree(QTreeWidget *tree,QList<Folder> folders,std::function<bool(QString)> allowed={}){
@@ -52,7 +95,7 @@ inline QHash<QString,QTreeWidgetItem*> fillTree(QTreeWidget *tree,QList<Folder> 
         auto *v=new QTreeWidgetItem(items.value(up,tree->invisibleRootItem()),QStringList{f.name});
         const auto key=f.path.section('/',0,0);
         const int colour=f.colour<0?autoInk(key):f.colour;
-        v->setIcon(0,icon("folder",ink(colour),14,dpr));
+        v->setIcon(0,icon("folder",folderInk(colour),14,dpr));
         v->setData(0,Qt::UserRole,f.path);
         v->setDisabled(allowed&&!allowed(f.path));
         items.insert(f.path,v);
@@ -118,6 +161,7 @@ public:
 
 class Dialog final:public QDialog {
     QLabel *reason=nullptr;
+    std::unique_ptr<Veil> veil;
     void theme(){
         const auto c=Colors::current();
         const auto css=QStringLiteral(
@@ -139,7 +183,7 @@ class Dialog final:public QDialog {
             "QComboBox::drop-down{border:0;width:28px;}QComboBox::down-arrow{image:none;}"
             "QTreeWidget,QComboBox QAbstractItemView{padding:4px;outline:none;selection-background-color:%5;selection-color:%1;}"
             "QTreeWidget::item,QComboBox QAbstractItemView::item{height:36px;border-radius:4px;}"
-            "QTreeWidget::item:selected{color:%1;background:%5;}"
+            "QTreeWidget{show-decoration-selected:0;}QTreeWidget::item:selected{color:%1;background:transparent;}"
             "QComboBox:disabled,QPushButton:disabled,QTreeWidget::item:disabled{color:%9;background:%7;border-color:%4;}")
             .arg(c.text.name(),c.warn.name(),c.card.name(),c.line.name(),c.hover.name(),c.accent.name(),
                  c.bg.name(),c.primaryText.name(),c.sub.name());
@@ -157,7 +201,7 @@ class Dialog final:public QDialog {
         const auto c=Colors::current();
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        p.setBrush(c.card);p.setPen(c.line);
+        p.setBrush(c.card);p.setPen(c.frame);
         p.drawRoundedRect(QRectF(rect()).adjusted(.5,.5,-.5,-.5),10,10);
     }
 public:
@@ -168,6 +212,7 @@ public:
         setAttribute(Qt::WA_TranslucentBackground);
         setFixedWidth(448);body->setContentsMargins(24,22,24,22);body->setSpacing(10);
         connect(QGuiApplication::styleHints(),&QStyleHints::colorSchemeChanged,this,&Dialog::theme);
+        if(parent&&!parent->isWindow())veil.reset(new Veil(parent));
         theme();
         label(title)->setProperty("heading",true);
         body->addSpacing(4);
@@ -308,6 +353,7 @@ inline std::optional<QString> moveDialog(QWidget *parent,QString root,QList<Fold
         std::function<bool(QString)> allowed,std::function<Outcome(QString,QString,int)> createFolder){
     DialogDetail::Dialog d(parent,"PenDotMove","移动到");
     auto *tree=new FolderTree(&d);
+    tree->plain=true;
     tree->setObjectName("PenDotMove.tree");tree->setAccessibleName("目标文件夹");
     tree->setHeaderHidden(true);tree->setUniformRowHeights(true);tree->setFixedHeight(296);
     tree->setEditTriggers(QAbstractItemView::NoEditTriggers);tree->setIndentation(20);

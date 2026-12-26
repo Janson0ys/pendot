@@ -101,8 +101,8 @@ class Canvas final:public QWidget {
         if(t.recent()&&n>0)return QString("第 %1 页，共 %2 页").arg(std::clamp(it.note.page,0,n-1)+1).arg(n);
         return QString::number(n)+" 页";
     }
-    static QString timeText(const Tile &t){
-        return age(t.item.kind=="trash"?t.item.trash.when:t.recent()?t.item.note.opened:t.item.note.modified);
+    QString timeText(const Tile &t)const{
+        return age(t.item.kind=="trash"?t.item.trash.when:t.recent()||byOpened?t.item.note.opened:t.item.note.modified);
     }
     static QString description(const Tile &t){
         return (t.recent()?QString("继续写，"):t.folder()?QString("文件夹，"):QString("笔记，"))+
@@ -200,14 +200,21 @@ class Canvas final:public QWidget {
                 t.box={x,y+(k/cols)*(ch+dy),right-x,ch};
                 const int top=t.box.top();
                 const auto &note=t.item.note;
-                if(!rows&&recent)t.paper={x+12,top+12,96,124};
+                // An upright page fills its frame and loses a sliver; any other gets a frame of its own shape.
+                const auto fit=[&](int across,int most){
+                    const auto ideal=note.size.isEmpty()?most:across*note.size.height()/note.size.width();
+                    return ideal>most*.9?most:std::max(24,qRound(ideal));
+                };
+                if(!rows&&recent){const int h=fit(90,124);t.paper={x+12,top+12+(124-h)/2,96,h};}
                 if(paper){
-                    const int h=note.size.width()>note.size.height()?qRound(cw*.73):paper;
+                    const int h=fit(cw-8,paper);
                     t.box.setTop(top+paper-h);
                     t.paper={x,t.box.top(),cw,h};
                 }
                 if(t.paper.isValid()&&!note.broken&&kind!="trash"){
-                    t.pixels=std::max(1,qCeil((t.paper.width()-(recent?6:8))*devicePixelRatioF()));
+                    double across=t.paper.width()-(recent?6:8);
+                    if(!note.size.isEmpty())across=std::max(across,t.paper.height()*note.size.width()/note.size.height());
+                    t.pixels=std::max(1,qCeil(across*devicePixelRatioF()));
                     if(int prev=covers.value(kind+t.item.path,-1);prev>=0){
                         const auto &was=old[prev];
                         if(was.item.note.id==note.id&&was.item.note.modified==note.modified&&(!recent||was.item.note.page==note.page)){
@@ -282,12 +289,15 @@ class Canvas final:public QWidget {
             });
         }
     }
-    static void text(QPainter &p,QRect box,const QString &s,QColor ink,int size=12,bool bold=false,int align=Qt::AlignLeft){
-        if(s.isEmpty()||box.isEmpty())return;
+    static QFont face(int size,bool bold){
         QFont f("Microsoft YaHei UI");
         f.setPixelSize(size);
         if(bold)f.setWeight(QFont::DemiBold);
-        p.setFont(f);
+        return f;
+    }
+    static void text(QPainter &p,QRect box,const QString &s,QColor ink,int size=12,bool bold=false,int align=Qt::AlignLeft){
+        if(s.isEmpty()||box.isEmpty())return;
+        p.setFont(face(size,bold));
         p.setPen(ink);
         p.drawText(box,align|Qt::AlignVCenter|Qt::TextSingleLine,p.fontMetrics().elidedText(s,Qt::ElideRight,box.width()));
     }
@@ -318,19 +328,22 @@ class Canvas final:public QWidget {
         p.fillRect(QRect(box.x(),box.y(),spine,box.height()),ink(t.item.colour));
         if(!t.image.isNull()){
             const auto area=box.adjusted(spine,0,0,0);
-            const QSize size=t.image.size().scaled(area.size(),Qt::KeepAspectRatio);
-            p.drawImage(QRect(area.x()+(area.width()-size.width())/2,area.y(),size.width(),size.height()),t.image);
+            auto size=t.image.size().scaled(area.size(),Qt::KeepAspectRatioByExpanding);
+            if(size.width()>area.width()*1.15)size=t.image.size().scaled(area.size(),Qt::KeepAspectRatio);
+            p.drawImage(QRect(area.topLeft(),size),t.image);
         }else if(t.item.note.broken)text(p,box,"打不开",QColor(0xb3372b),13,false,Qt::AlignHCenter);
         else if(t.item.kind=="trash")symbol(p,box,t.folder()?"folder":"trash",ink(t.item.colour),42);
         p.restore();
         p.setBrush(Qt::NoBrush);
-        p.setPen(QPen(edge,1));
+        p.setPen(QPen(edge,c.dark()&&edge==c.accent?2:1));   // blue fades between white paper and a dark page
         p.drawPath(path);
     }
     void title(QPainter &p,const Tile &t,QRect line,bool showMore)const{
         if(showMore)line.setRight(t.more.left()-2);
         if(t.item.open){
-            text(p,line,"开着",c.accent,12,true,Qt::AlignRight);
+            auto word=line;
+            if(rows)word.setWidth(std::min(line.width(),QFontMetrics(face(14,true)).horizontalAdvance(t.item.name)+34));
+            text(p,word,"开着",c.accent,12,true,Qt::AlignRight);
             line.adjust(0,0,-34,0);
         }
         if(t.item.note.starred&&!rows){
@@ -346,14 +359,16 @@ class Canvas final:public QWidget {
         const bool selected=chosen.contains(it.path),hot=hover==i&&!down&&!busy;
         const bool active=selected||(!target.isEmpty()&&target==it.path);
         const bool showMore=hot&&!multi;
-        const QColor border=active||it.open?c.accent:c.line;
+        const QColor border=active||(it.open&&!multi)?c.accent:c.line;
+        const bool lifted=std::any_of(dragging.cbegin(),dragging.cend(),[&](const Item &d){return d.path==it.path;});
+        p.setOpacity(lifted?.4:1);
         auto fill=hot?c.hover:c.card;
         if(active)fill=c.dark()?QColor(0x293b50):QColor(0xe6f0ff);
         const auto info=pages(t),when=timeText(t);
         if(rows){
-            if(active||hot||it.open)card(p,box,fill,border,6);
+            if(active||hot)card(p,box,fill,active?c.accent:fill,6);
             else{p.setPen(c.line);p.drawLine(box.bottomLeft(),box.bottomRight());}
-            if(t.folder())symbol(p,{x+5,y,24,44},"folder",ink(it.colour),22);
+            if(t.folder())symbol(p,{x+5,y,24,44},"folder",folderInk(it.colour),22);
             else card(p,{x+12,y+8,7,28},ink(it.colour),ink(it.colour),2);
             const int area=w-120,folder=x+32+area*38/100,n=x+32+area*64/100,time=x+32+area*78/100;
             title(p,t,{x+32,y,folder-x-42,44},false);
@@ -363,14 +378,14 @@ class Canvas final:public QWidget {
         }else if(t.recent()){
             card(p,box,fill,border);
             paper(p,t,t.paper,c.line,6);
-            title(p,t,{x+124,y+16,w-136,20},showMore);
+            title(p,t,{x+124,y+16,w-136-(multi?30:0),20},showMore);
             text(p,{x+124,y+54,w-136,18},location(it),c.sub);
             text(p,{x+124,y+75,w-136,18},info,c.sub);
             text(p,{x+124,y+115,w-136,18},when,c.sub);
         }else if(it.kind=="folder"){
             card(p,box,fill,border);
-            symbol(p,{x+16,y,28,68},"folder",ink(it.colour),28);
-            title(p,t,{x+56,y+13,w-72,20},showMore);
+            symbol(p,{x+16,y,28,68},"folder",folderInk(it.colour),28);
+            title(p,t,{x+56,y+13,w-72-(multi?28:0),20},showMore);
             text(p,{x+56,y+37,w-72,18},info,c.sub);
         }else{
             if(active||hot)card(p,box.adjusted(-5,-5,5,5),fill,active?c.accent:fill);
@@ -382,7 +397,7 @@ class Canvas final:public QWidget {
         }
         const bool showStar=t.star.isValid()&&((hot&&!multi)||(rows&&it.note.starred));
         if(!rows&&!it.note.pdf.isEmpty()){
-            QRect tag(t.paper.right()-42-(showStar?34:0),t.paper.y()+8,35,20);
+            QRect tag(t.paper.right()-42-(showStar||(multi&&!t.recent())?34:0),t.paper.y()+8,35,20);
             card(p,tag,c.bg,c.line,2);
             text(p,tag,"PDF",c.sub,12,true,Qt::AlignHCenter);
         }
@@ -391,15 +406,20 @@ class Canvas final:public QWidget {
             symbol(p,t.star,it.note.starred?"star":"starred",it.note.starred?ink(4):c.sub,20);
         }
         if(showMore)symbol(p,t.more,"more",c.sub,20);
-        if(selected&&!rows){
-            const QRect mark(x+6,y+6,21,21);
-            card(p,mark,QColor(0x1a73e8),QColor(0x1a73e8),5);
-            symbol(p,mark,"check",Qt::white,16);
+        if(multi&&it.kind!="trash"){
+            QRect mark(box.right()-33,y+15,22,22);
+            if(rows)mark.moveCenter(t.more.center());
+            else if(it.kind=="folder")mark.moveTop(y+23);
+            else if(!t.recent())mark.moveTopRight(t.paper.topRight()+QPoint(-8,8));
+            const QColor blue(0x1a73e8);
+            card(p,mark,selected?blue:c.card,selected?blue:c.sub,5);
+            if(selected)symbol(p,mark,"check",Qt::white,16);
         }
         if(keyboard&&focus==i&&hasFocus()){
             p.setPen(QPen(c.text,1,Qt::DashLine));p.setBrush(Qt::NoBrush);
             p.drawRoundedRect(box.adjusted(-2,-2,2,2),8,8);
         }
+        p.setOpacity(1);
     }
     void paintEvent(QPaintEvent *e)override{
         QPainter p(this);
@@ -420,8 +440,8 @@ class Canvas final:public QWidget {
         pm.fill(Qt::transparent);
         QPainter p(&pm);
         p.setRenderHints(QPainter::Antialiasing|QPainter::SmoothPixmapTransform);
-        if(t.folder())symbol(p,{0,0,78,78},"folder",ink(t.item.colour),78);
-        else paper(p,t,{0,0,78,102},c.line,5);
+        if(t.folder())symbol(p,{0,0,78,78},"folder",folderInk(t.item.colour),78);
+        else paper(p,t,{0,0,78,t.paper.isEmpty()?102:78*t.paper.height()/t.paper.width()},c.line,5);
         if(dragging.size()>1){
             const QRect badge(50,0,40,26);
             card(p,badge,c.primary,c.line);
@@ -577,7 +597,7 @@ class Canvas final:public QWidget {
         return best;
     }
 public:
-    bool busy=false;
+    bool busy=false,byOpened=false;
     std::function<void(Item)> activate,star,rename;
     std::function<void(QList<Item>)> remove;
     std::function<void(Item,QPoint)> menu;

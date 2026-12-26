@@ -9,10 +9,10 @@
 
 namespace Shelf {
 struct Colors {
-    QColor bg,side,card,line,text,sub,primary,primaryText,hover,warn,accent;
+    QColor bg,side,card,line,text,sub,primary,primaryText,hover,warn,accent,frame;
     static Colors of(bool dark){
-        return dark?Colors{0x1e1f22,0x17181a,0x2b2c2f,0x3a3c40,0xececec,0xa4a9b0,0xececec,0x1b1b1b,0x35373b,0xf2958b,0x8ab4f8}
-                   :Colors{0xf4f5f7,0xeaecef,0xffffff,0xd9dce1,0x1b1b1b,0x5a6068,0x1b1b1b,0xffffff,0xe6e8eb,0xb3372b,0x1a73e8};
+        return dark?Colors{0x1e1f22,0x17181a,0x2b2c2f,0x3a3c40,0xececec,0xa4a9b0,0xececec,0x1b1b1b,0x35373b,0xf2958b,0x8ab4f8,0x4d4d4d}
+                   :Colors{0xf4f5f7,0xeaecef,0xffffff,0xd9dce1,0x1b1b1b,0x5a6068,0x1b1b1b,0xffffff,0xe6e8eb,0xb3372b,0x1a73e8,0xc9ccd1};
     }
     static Colors current(){
         // A palette installed at startup can outlive a system theme switch.
@@ -27,6 +27,8 @@ inline QColor ink(int index){
     static constexpr QRgb inks[]={0x3f6b8c,0x4e7d5b,0xb5653a,0x8a5a83,0xb08a2e,0x5b6470,0xa34848,0x2f7f86};
     return inks[index>=0&&index<8?index:5];
 }
+// The same eight colours are too dark for a folder on a dark card.
+inline QColor folderInk(int index){return Colors::current().dark()?ink(index).lighter(122):ink(index);}
 inline int autoInk(const QString &key){return int(qHash(key.toCaseFolded(),0)%8);}
 
 // Paths from design/shelf/shelf.html. Keep a separate raster for each display scale.
@@ -88,6 +90,7 @@ inline QByteArray glyphSvg(const QString &name,const QColor &color){
         body=R"(<rect x="1" y="1" width="14" height="14" rx="3"/>)";
     }else if(name=="check")path="M4 10L8.5 14.5L16 6";
     else if(name=="up"){box=16;path="M4.5 9.5L8 6L11.5 9.5";}
+    else if(name=="clear")path="M6 6L14 14M14 6L6 14";
     else if(name=="move")path="M9 5.5L13.5 10L9 14.5M13 10H3.5M16.5 4V16";
     else return {};
     if(!path.isEmpty())body+="<path d=\""+path+"\"/>";

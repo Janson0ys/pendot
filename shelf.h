@@ -24,7 +24,7 @@ class Button final:public QAbstractButton {
         p.setRenderHint(QPainter::Antialiasing);
         const bool over=isEnabled()&&(underMouse()||isDown());
         const bool active=isChecked(),focus=hasFocus()&&window()->testAttribute(Qt::WA_KeyboardFocusChange);
-        QColor bg=over?c.hover:active||type==Normal?c.card:QColor(Qt::transparent);
+        QColor bg=active?c.card:over?c.hover:type==Normal?c.card:QColor(Qt::transparent);
         QColor fg=type==Danger?c.warn:type==Quiet?c.sub:c.text;
         if(type==Primary){bg=over?c.primary.lighter(120):c.primary;fg=c.primaryText;}
         if(!isEnabled())p.setOpacity(.45);
@@ -184,7 +184,7 @@ class Panel final:public QWidget {
         const auto dir=QFileDialog::getExistingDirectory(this,"换一个文件夹",root);
         if(dir.isEmpty())return;
         if(!qEnvironmentVariableIsSet("SN_PENDOT_LIBRARY"))
-            QSettings(preferencesPath(),QSettings::IniFormat).setValue("shelf/root",dir);
+            remember("root",dir);
         loadRoot();
     }
     void loadRoot(){
@@ -198,9 +198,12 @@ class Panel final:public QWidget {
         history={Place{}};historyIndex=0;ready=false;notice.clear();clearToast();
         data={};tree->clear();nodes.clear();visit();reload();
     }
+    static void remember(QString key,QVariant value){
+        QSettings(preferencesPath(),QSettings::IniFormat).setValue("shelf/"+key,value);
+    }
     void useNative(bool on){
         if(busy)return;
-        QSettings(preferencesPath(),QSettings::IniFormat).setValue("shelf/native",on);
+        remember("native",on);
         if(nativeBack)nativeBack->setVisible(on);
         if(on){hide();if(nativeBack)nativeBack->setFocus();}
         else{setGeometry(parentWidget()->rect());show();raise();canvas->setFocus();}
@@ -215,10 +218,11 @@ class Panel final:public QWidget {
         search->actions().first()->setIcon(icon("search",c.sub,16,devicePixelRatioF()));
         tree->setStyleSheet(QString("QTreeView{%1 background:%2;color:%3;border:none;outline:none;}"
             "QTreeView::item{height:36px;border:1px solid transparent;border-radius:6px;}"
-            "QTreeView::item:hover{background:%4;}QTreeView::item:selected{background:%5;color:%3;}"
-            "QTreeView::item:focus{border-color:%6;}QTreeView::branch{background:transparent;}"
-            "QScrollBar:vertical{width:7px;background:transparent;}QScrollBar::handle:vertical{background:%7;border-radius:3px;min-height:24px;}"
-            "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}").arg(font,c.side.name(),c.text.name(),c.hover.name(),c.card.name(),c.accent.name(),c.line.name()));
+            "QTreeView{show-decoration-selected:0;}QTreeView::item:hover{background:%4;}QTreeView::item:selected{background:transparent;color:%3;}"
+            "QTreeView::item:focus{border-color:%5;}QTreeView::branch{background:transparent;}"
+            "QScrollBar:vertical{width:7px;background:transparent;}QScrollBar::handle:vertical{background:%6;border-radius:3px;min-height:24px;}"
+            "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}").arg(font,c.side.name(),c.text.name(),c.hover.name(),c.accent.name(),c.line.name()));
+        if(!nodes.isEmpty())updateTree();   // folder colours differ in the dark
         dropMark->setStyleSheet("background:transparent;border:1px solid "+c.accent.name()+";border-radius:6px;");
         emptyText->setStyleSheet("background:transparent;font:14px 'Microsoft YaHei UI';color:"+c.sub.name()+";border:none;");
         canvas->setColors(c);
@@ -311,6 +315,7 @@ class Panel final:public QWidget {
         summary=trash()?QString("%1 项").arg(notes.size()):QString("%1 本笔记").arg(notes.size());
         if(section=="all"||!dirs.isEmpty())summary=QString("%1 个文件夹 · ").arg(dirs.size())+summary;
         if(!ready||data.missing)summary.clear();
+        canvas->byOpened=section=="recent"||sortIndex==1;
         canvas->showItems(recent+dirs+notes,list,section!="all",reset);
         auto *node=nodes.value(place.folder);
         if(node&&reset){node->setExpanded(true);tree->scrollToItem(node);}
@@ -849,16 +854,19 @@ class Panel final:public QWidget {
     }
     QMenu *menu(){
         if(popup)popup->deleteLater();
-        popup=new QMenu(this);
+        popup=new Menu(this);
         const auto c=Colors::current();
         popup->setAttribute(Qt::WA_TranslucentBackground);
         popup->setWindowFlag(Qt::NoDropShadowWindowHint);
         popup->setStyleSheet(QString("QMenu{background:%1;color:%2;border:1px solid %3;border-radius:8px;"
-            "padding:4px;font:14px 'Microsoft YaHei UI';}QMenu::item{padding:8px 30px 8px 20px;border-radius:4px;}"
+            "padding:4px;font:14px 'Microsoft YaHei UI';}QMenu::item{padding:9px 30px 9px 20px;border-radius:4px;}"
             "QMenu::item:selected{background:%4;}QMenu::item:disabled{color:%5;}"
             "QMenu::separator{height:1px;background:%3;margin:4px 8px;}")
-            .arg(c.card.name(),c.text.name(),c.line.name(),c.hover.name(),c.sub.name()));
+            .arg(c.card.name(),c.text.name(),c.frame.name(),c.hover.name(),c.sub.name()));
         return popup;
+    }
+    static void danger(QMenu *m,QString text,auto fn){
+        m->addAction(text,m,fn)->setProperty("warning",true);
     }
     void below(QMenu *m,QString name){
         auto *b=button(name);m->popup(b->mapToGlobal(QPoint(0,b->height()+4)));
@@ -875,7 +883,7 @@ class Panel final:public QWidget {
         for(int i=0;i<sorts.size();++i){
             auto *a=m->addAction(sorts[i],this,[this,i]{
                 descending=i==sortIndex?!descending:i!=2;
-                sortIndex=i;refresh();
+                sortIndex=i;remember("sort",i);remember("descending",descending);refresh();
             });
             if(i==sortIndex)a->setIcon(icon(descending?"down":"up",Colors::current().text,16,devicePixelRatioF()));
         }
@@ -894,7 +902,7 @@ class Panel final:public QWidget {
             m->addAction("导入 PDF…",this,[this]{pickPdfs();});
         }else if(i.kind=="trash"){
             m->addAction("还原",this,[this,i]{if(check())finish(data.library->restore(i.trash.id,i.trash.item),"已还原");});
-            m->addAction("彻底删除…",this,[this,i]{purge(i.trash);});
+            danger(m,"彻底删除…",[this,i]{purge(i.trash);});
         }else{
             const bool dir=i.kind=="folder";
             if(!i.note.broken){
@@ -915,7 +923,7 @@ class Panel final:public QWidget {
             m->addAction("在文件管理器中显示",this,[i]{
                 QProcess::startDetached("explorer.exe",{"/select,",QDir::toNativeSeparators(i.path)});
             });
-            if(!i.outside)m->addAction("删除",this,[this,i]{remove({i});});
+            if(!i.outside){m->addSeparator();danger(m,"删除",[this,i]{remove({i});});}
         }
         m->popup(global);
     }
@@ -945,6 +953,7 @@ class Panel final:public QWidget {
         const int reserve=qMin(220,60+int(crumbs.size()-1)*64);
         const int sw=qBound(76,x-start-reserve-16,268);
         x-=sw;search->setGeometry(x,10,sw,36);
+        button("clear")->place(x+sw-36,10,36,true);button("clear")->setVisible(!search->text().isEmpty());
         const int available=qMax(0,x-start-10);
         int cx=start;
         const int gap=crumbs.size()>3&&available<220?10:20;
@@ -1110,7 +1119,7 @@ class Panel final:public QWidget {
         canvas->cancelDrag();
     }
     bool event(QEvent *e)override{
-        if(e->type()==QEvent::DevicePixelRatioChange){setTheme();updateTree();}
+        if(e->type()==QEvent::DevicePixelRatioChange)setTheme();
         return QWidget::event(e);
     }
     void setupButtons(){
@@ -1122,6 +1131,7 @@ class Panel final:public QWidget {
         add("root","","root",Button::Quiet,[this]{rootMenu();})->pixels=12;
         add("prev","后退","prev",Button::Quiet,[this]{step(-1);});
         add("next","前进","next",Button::Quiet,[this]{step(1);});
+        add("clear","清空搜索","clear",Button::Quiet,[this]{search->clear();canvas->setFocus();});
         add("newFolder","新建文件夹","newFolder",Button::Normal,[this]{newFolder();});
         add("import","导入","import",Button::Normal,[this]{
             auto *m=menu();
@@ -1134,7 +1144,7 @@ class Panel final:public QWidget {
         add("select","多选","select",Button::Normal,[this]{setMulti(true);});
         for(const auto &key:{"grid","list"}){
             const bool rows=QString(key)=="list";
-            add(key,rows?"列表":"网格",key,Button::Segment,[this,rows]{list=rows;refresh();});
+            add(key,rows?"列表":"网格",key,Button::Segment,[this,rows]{list=rows;remember("list",rows);refresh();});
         }
         add("batch.all","全选","select",Button::Normal,[this]{canvas->selectAll();});
         add("batch.move","移动到…","move",Button::Normal,[this]{moveDialogFor(canvas->selected());});
@@ -1198,7 +1208,7 @@ public:
         });
         search=new QLineEdit(this);search->setObjectName("PenDotShelf.search");
         search->setPlaceholderText("搜索笔记和文件夹");search->setAccessibleName(search->placeholderText());
-        search->addAction(QIcon(),QLineEdit::LeadingPosition);
+        search->addAction(QIcon(),QLineEdit::LeadingPosition);search->setTextMargins(0,0,28,0);
         connect(search,&QLineEdit::textChanged,this,[this]{setMulti(false);refresh(true);});
         emptyText=new QLabel(this);emptyText->setAlignment(Qt::AlignCenter);
         emptyText->setTextFormat(Qt::PlainText);emptyText->setWordWrap(true);
@@ -1215,8 +1225,11 @@ public:
             sideBar->layout()->addWidget(nativeBack);
             connect(nativeBack,&QPushButton::clicked,this,[this]{useNative(false);});
         }
+        const QSettings prefs(preferencesPath(),QSettings::IniFormat);
+        list=prefs.value("shelf/list",false).toBool();descending=prefs.value("shelf/descending",true).toBool();
+        sortIndex=qBound(0,prefs.value("shelf/sort",0).toInt(),int(sorts.size())-1);
         loadRoot();setGeometry(parent->rect());
-        const bool native=nativeBack&&QSettings(preferencesPath(),QSettings::IniFormat).value("shelf/native",false).toBool();
+        const bool native=nativeBack&&prefs.value("shelf/native",false).toBool();
         if(nativeBack)nativeBack->setVisible(native);
         setVisible(!native);
     }
