@@ -436,9 +436,13 @@ class Watcher final : public QObject {
 public:
     Watcher() {
         QCoreApplication::instance()->installEventFilter(this);
+        QCoreApplication::instance()->installNativeEventFilter(&windowMove());
+        connect(qApp,&QCoreApplication::aboutToQuit,this,[]{windowMove().shutdown();});
         connect(qApp,&QCoreApplication::aboutToQuit,this,&WindowRouter::shutdown);
     }
     bool eventFilter(QObject *obj,QEvent *e) override {
+        if(e->type()==QEvent::Hide || e->type()==QEvent::Destroy || e->type()==QEvent::WinIdChange)
+            windowMove().windowGone(obj);
         if(WindowRouter::watch(obj,e))return true;
         Theme::watch(obj,e);
         if(e->type()==QEvent::Show && obj->isWidgetType() && obj->inherits("Launcher"))

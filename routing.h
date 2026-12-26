@@ -81,6 +81,8 @@ class WindowRouter {
         if(auto *p=previous.loadAcquire();p && p->signal_end_callback)p->signal_end_callback(caller,index);
     }
     static void updateHook(){
+        const auto windows=noteWindows();
+        if(!exiting)Theme::mergeButtons(windows);
         auto *current=qt_signal_spy_callback_set.loadAcquire();
         // Signals may still be finishing on a worker when the window count
         // changes. Keep the callback table alive and immutable across installs.
@@ -91,7 +93,7 @@ class WindowRouter {
                 if(auto *p=previous.loadAcquire();p && p->slot_end_callback)p->slot_end_callback(o,i);
             }
         };
-        if(!exiting && noteWindows().size()>1){
+        if(!exiting && windows.size()>1){
             if(current==&spy)return;
             previous.storeRelease(current);
             qt_register_signal_spy_callbacks(&spy);

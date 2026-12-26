@@ -55,6 +55,20 @@ static void fitPaper(QWidget *v,int page){
     });
 }
 
+// restoreGeometry may clamp a tiled frame to the work area. Keep the exact
+// client rectangle as well, including the offset of the invisible resize border.
+struct WindowPlacement {
+    QByteArray state;
+    QRect client;
+    explicit WindowPlacement(QWidget *w):state(w->saveGeometry()){
+        if(!w->isMaximized() && !w->isFullScreen() && !w->isMinimized())client=w->geometry();
+    }
+    void restore(QWidget *w)const{
+        w->restoreGeometry(state);
+        if(client.isValid())w->setGeometry(client);
+    }
+};
+
 class NoteTransfer {
     struct Item {
         QPointer<QWidget> view;
@@ -63,11 +77,10 @@ class NoteTransfer {
     };
     QList<Item> items;
     QPointer<QWidget> source,target,original,prior;
-    const QByteArray geometry;
     const bool joining,all;
     int dragged=0,selected=0;
     bool prepare(){
-        if(!WindowRouter::shelf() || !pinSingleInstance())return false;
+        if(items.isEmpty() || !WindowRouter::shelf() || !pinSingleInstance())return false;
         // Save the entire batch before closing even one tab. A cancelled Save
         // As in the middle must leave every original viewport in place.
         for(auto &item:items){
@@ -79,11 +92,13 @@ class NoteTransfer {
         if(all && papersIn(source).size()!=items.size())return false;
         for(const auto &item:std::as_const(items)){
             const PaperTab tab(item.view);
-            if(!tab.bar || findPaper(item.book)!=item.view || tab.modified())return false;
+            if(!tab.bar || item.view->window()!=source || tab.modified() ||
+               findPaper(item.book)!=item.view || findPaper(item.book,source) ||
+               !item.book.matchesBundle(Notebook::read(item.book.path)))return false;
         }
         return true;
     }
-    void recover(){
+    void recover(const WindowPlacement &geometry){
         // A failure late in a whole-window merge also rolls back earlier tabs.
         // Never reopen a bundle until the other copy is known to be gone.
         bool restored=true;
@@ -93,12 +108,16 @@ class NoteTransfer {
             if(v && v->window()!=source){
                 // An unrelated open can have arrived during a modal dialog.
                 // Only undo tabs this transaction positively identified.
-                if(v!=item.view || v->window()!=target || !closePaper(v)){restored=false;continue;}
+                const PaperTab tab(v);
+                if(v!=item.view || v->window()!=target || !tab.bar || tab.modified() ||
+                   !item.book.matchesBundle(Notebook::read(item.book.path)) || !closePaper(v)){
+                    restored=false;continue;
+                }
                 v=nullptr;
             }
             if(!v)v=openPaper(item.book,source,item.safeToRetry);
             if(!v){restored=false;continue;}
-            if(!source){source=v->window();source->restoreGeometry(geometry);}
+            if(!source){source=v->window();geometry.restore(source);}
             item.view=v;
             fitPaper(v,item.book.page);
         }
@@ -111,7 +130,7 @@ class NoteTransfer {
     }
 public:
     NoteTransfer(QWidget *v,QWidget *to,bool whole):source(v->window()),target(to),
-        original(activePaper(source)),prior(activePaper(to)),geometry(source->saveGeometry()),joining(to),
+        original(activePaper(source)),prior(activePaper(to)),joining(to),
         all(whole || papersIn(source).size()==1){
         const auto views=whole?papersIn(source):QList<QWidget*>{v};
         for(auto *paper:views){
@@ -120,33 +139,66 @@ public:
             items.append(Item{paper,{}});
         }
     }
-    QWidget *run(){
-        if(!prepare()){
+    QWidget *run(const WindowPlacement *before){
+        const auto geometry=before?*before:WindowPlacement(source);
+        const bool saved=prepare();
+        const bool closed=saved && (all?closeNotebookWindow(source):closePaper(items[dragged].view));
+        if(!closed){
+            if(before && source)geometry.restore(source);
             if(original)activatePaper(original);
-            toast(source,QStringLiteral("保存未完成，笔记留在原窗口"),1900);
-            return nullptr;
-        }
-        if(!(all?closeNotebookWindow(source):closePaper(items[dragged].view))){
-            if(original)activatePaper(original);
-            toast(source,QStringLiteral("未能关闭笔记，已取消移动"));
+            toast(source,saved?QStringLiteral("未能关闭笔记，已取消移动"):
+                               QStringLiteral("保存未完成，笔记留在原窗口"),1900);
             return nullptr;
         }
         for(auto &item:items){
             auto *v=(joining && !target)?nullptr:openPaper(item.book,target,item.safeToRetry);
-            if(!v){recover();return nullptr;}
+            if(!v){recover(geometry);return nullptr;}
             target=v->window();item.view=v;
         }
         auto *v=items[dragged].view.data();
-        if(!v){recover();return nullptr;}
+        if(!v){recover(geometry);return nullptr;}
         activatePaper(v);
         fitPaper(v,items[dragged].book.page);
         return target;
     }
 };
 
-static QWidget *transferNote(QWidget *note,QWidget *target,bool whole){
+static QWidget *transferNote(QWidget *note,QWidget *target,bool whole,const WindowPlacement *before=nullptr){
     static bool busy=false;
-    if(busy || !PaperTab(note).bar || note->window()==target || (whole && !target))return nullptr;
+    if(busy || !PaperTab(note).bar || note->window()==target || (whole && !target)){
+        if(before && note)before->restore(note->window());
+        if(whole)toast(before && note?note->window():target,QStringLiteral("未能合并，笔记留在原窗口"));
+        return nullptr;
+    }
     QScopedValueRollback<bool> guard(busy,true);
-    return NoteTransfer(note,target,whole).run();
+    return NoteTransfer(note,target,whole).run(before);
+}
+
+static void mergeWindowsHere(QWidget *w){
+    QPointer<QWidget> target=w,current=activePaper(w);
+    if(!current || QApplication::activeModalWidget() || QApplication::activePopupWidget())return;
+    // A save dialog can change the window list. Commit one source at a time,
+    // leaving the receiver's existing viewports (including undo history) intact.
+    const auto sources=openWindows;
+    if(sources.size()<2)return;
+    const bool full=target->isFullScreen();
+    for(const auto &source:sources){
+        if(!source || source==target)continue;
+        if(!target || !current)return;
+        // Switching panes uses actions dispatched to the active MainWindow.
+        if(tabBars(source).size()>1)frontWindow(source);
+        auto *note=activePaper(source);
+        if(!note){
+            toast(target,QStringLiteral("无法读取笔记，已停止合并"));
+            return;
+        }
+        const bool merged=transferNote(note,target,true);
+        // The host prioritizes maximized when both window state bits are set.
+        if(target && full && !target->isFullScreen())target->showFullScreen();
+        if(!merged || !current)return;
+        selectPaper(current);
+    }
+    if(!target || !current)return;
+    if(!full)target->showMaximized();
+    activatePaper(current);
 }

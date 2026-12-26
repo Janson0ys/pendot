@@ -173,13 +173,16 @@ class Probe final:public QObject{
             auto *f=new Missing;f->setParent(qApp);f->from=dir+"/"+a[0]+".snb";f->to=f->from+".gone";f->once=c=="failopen";
             for(auto *w:QApplication::topLevelWidgets())if(w->inherits("MainWindow"))f->old<<w;
             qApp->installEventFilter(f);return 1;}
-        if(c=="title"){   // the real Windows move loop with the pointer at a place on the screen, as after Alt+Space, M; "title G:x,y esc" gives up, "size" drags an edge instead
+        if(c=="title"){   // the real Windows move loop (as after Alt+Space, M) with the pointer going from the title bar to a place on the screen
+            // "title G:x,y esc" gives up, "size" drags an edge, "nudge" starts 10 px beside that place. There is no real mouse here: arrow keys keep the loop going.
             const auto n=a[0].mid(2).split(',');const double k=m->devicePixelRatio();const HWND h=HWND(m->winId());const QString how=a.value(1);
-            fake={qRound(n[0].toInt()*k),qRound(n[1].toInt()*k)};static int moving;static HHOOK hook;moving=0;
+            const QPoint to(n[0].toInt(),n[1].toInt()),from=how=="nudge"?to-QPoint(10,0):m->mapToGlobal(QPoint(300,-15));
+            static const auto at=[](QPoint p,double k){fake={qRound(p.x()*k),qRound(p.y()*k)};};static const auto left=[](HWND h){for(int i=0;i<4;++i){PostMessageW(h,WM_KEYDOWN,VK_LEFT,0x014B0001);PostMessageW(h,WM_KEYUP,VK_LEFT,LPARAM(0xC14B0001));}};
+            static int moving;static HHOOK hook;moving=0;
             hook=SetWindowsHookExW(WH_CALLWNDPROC,[](int c,WPARAM w,LPARAM l)->LRESULT{if(c>=0&&reinterpret_cast<CWPSTRUCT*>(l)->message==WM_MOVING)++moving;return CallNextHookEx(hook,c,w,l);},nullptr,GetCurrentThreadId());
-            PostMessageW(h,WM_SYSCOMMAND,how=="size"?SC_SIZE:SC_MOVE,0);
-            for(int i=0;i<4;++i){PostMessageW(h,WM_KEYDOWN,VK_LEFT,0x014B0001);PostMessageW(h,WM_KEYUP,VK_LEFT,LPARAM(0xC14B0001));}
-            QTimer::singleShot(250,this,[this,h,how]{UnhookWindowsHookEx(hook);if(moving<1&&how!="size")log("  ERR the window did not move");const WPARAM key=how=="esc"?VK_ESCAPE:VK_RETURN;PostMessageW(h,WM_KEYDOWN,key,1);});
+            at(from,k);PostMessageW(h,WM_SYSCOMMAND,how=="size"?SC_SIZE:SC_MOVE,0);left(h);
+            QTimer::singleShot(120,this,[h,to,k]{at(to,k);left(h);});
+            QTimer::singleShot(250,this,[this,h,how]{UnhookWindowsHookEx(hook);if(moving<1&&how!="size")log("  ERR the window did not move");left(h);PostMessageW(h,WM_KEYDOWN,how=="esc"?VK_ESCAPE:VK_RETURN,1);});
             return gap*8;}
         if(c=="cover"){   // another program's window in front
             auto *w=new QWidget(nullptr,Qt::Window);w->setObjectName("QACover");w->setStyleSheet("background:#f3efe6");w->setGeometry(a[0].toInt(),a[1].toInt(),a[2].toInt(),a[3].toInt());w->show();w->raise();return gap*4;}

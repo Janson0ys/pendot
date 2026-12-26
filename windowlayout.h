@@ -12,25 +12,71 @@ class WorkArea {
         auto y=[&](int i){return to.y()+qRound(double(i-from.y())*to.height()/from.height());};
         return {x(r.x()),y(r.y()),x(r.right()+1)-x(r.x()),y(r.bottom()+1)-y(r.y())};
     }
-    static QRect frame(HWND h){
+    static bool attribute(HWND h,DWORD key,void *out,DWORD size){
         static const auto dll=LoadLibraryExW(L"dwmapi.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
         static const auto query=dll?reinterpret_cast<decltype(&DwmGetWindowAttribute)>(
             GetProcAddress(dll,"DwmGetWindowAttribute")):nullptr;
+        return query && SUCCEEDED(query(h,key,out,size));
+    }
+    static QRect frame(HWND h){
         RECT r;
-        if(query && SUCCEEDED(query(h,DWMWA_EXTENDED_FRAME_BOUNDS,&r,sizeof(r))))return rectangle(r);
+        if(attribute(h,DWMWA_EXTENDED_FRAME_BOUNDS,&r,sizeof(r)))return rectangle(r);
         return GetWindowRect(h,&r)?rectangle(r):QRect{};
+    }
+    static QPoint desktopPoint(QScreen *screen,QPoint p){
+        // Only the offset from the monitor origin is scaled on mixed-DPI desktops.
+        const QPoint origin=screen->geometry().topLeft();
+        return origin+(p-origin)*screen->devicePixelRatio();
     }
 public:
     QRect work;
     static QWidget *windowAt(QScreen *screen,QPoint p){
-        // Use the pen event, not the mouse cursor. Only the offset from the
-        // monitor origin is scaled on a mixed-DPI Windows desktop.
-        const QPoint origin=screen->geometry().topLeft();
-        const QPoint px=origin+(p-origin)*screen->devicePixelRatio();
+        const QPoint px=desktopPoint(screen,p);
         // What a click here would reach: skips the input-transparent drag layer
         // and cloaked system windows. Another program's window stops the search.
         const HWND hit=GetAncestor(WindowFromPoint({px.x(),px.y()}),GA_ROOTOWNER);
         return QWidget::find(reinterpret_cast<WId>(hit));
+    }
+    static QRect header(QWidget *win){
+        QRect r;
+        if(auto *nav=part(win,"NavigationBar");nav && nav->isVisible())
+            r=QRect(nav->mapToGlobal(QPoint()),nav->size());
+        // Both panes share one tab row, which may be collapsed.
+        if(auto *bar=tabBars(win).value(0);bar && bar->isVisible()){
+            auto *row=bar->parentWidget();
+            r|=QRect(row->mapToGlobal(QPoint()),row->size());
+        }
+        return r;
+    }
+    static QWidget *mergeTarget(QWidget *source,QPoint p){
+        auto *screen=QGuiApplication::screenAt(p);
+        if(!screen)return nullptr;
+        // The moving caption normally covers the pointer. Look through just the
+        // moving window and transparent overlays, stopping at the first real hit.
+        struct Search {QPoint px;HWND skip,hit;};
+        Search search{desktopPoint(screen,p),reinterpret_cast<HWND>(source->winId()),nullptr};
+        EnumWindows([](HWND h,LPARAM data)->BOOL{
+            auto &s=*reinterpret_cast<Search*>(data);
+            RECT r;
+            if(h==s.skip || !GetWindowRect(h,&r) || !PtInRect(&r,{s.px.x(),s.px.y()}) ||
+               !IsWindowVisible(h) || IsIconic(h))return TRUE;
+            const auto style=GetWindowLongW(h,GWL_EXSTYLE);
+            if(style&WS_EX_TRANSPARENT)return TRUE;
+            BYTE alpha;
+            DWORD flags;
+            if((style&WS_EX_LAYERED) && GetLayeredWindowAttributes(h,nullptr,&alpha,&flags) &&
+               (flags&LWA_ALPHA) && !alpha)return TRUE;
+            DWORD cloaked=0;
+            if((attribute(h,DWMWA_CLOAKED,&cloaked,sizeof(cloaked)) && cloaked) || !frame(h).contains(s.px))return TRUE;
+            s.hit=h;
+            return FALSE;
+        },reinterpret_cast<LPARAM>(&search));
+        auto *win=QWidget::find(reinterpret_cast<WId>(search.hit));
+        if(!win || !noteWindows().contains(win))return nullptr;
+        // The painted frame above already includes the caption and clips the sides.
+        const auto top=header(win);
+        const int bottom=top.isEmpty()?win->mapToGlobal(QPoint()).y()-1:top.bottom();
+        return p.y()<=bottom+20?win:nullptr;
     }
     explicit WorkArea(QScreen *s):work(s->availableGeometry()){
         // Windows keeps monitor origins in desktop pixels at every Qt scale.

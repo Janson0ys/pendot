@@ -174,9 +174,10 @@ BEHIND=O2+tear('QaB',GR)+"use QaA\nmax\nwait 400\nuse QaB\nwait 200\n"   # QaB o
 sc('merge-bar',AB+"use QaB\n"+bar('G:1900,20'),both(lay(('QaA|*QaB','max')),act('QaA|*QaB')),**two); sc('merge-bar-mouse',AB+"use QaB\n"+bar('G:1900,20','mouse'),lay(('QaA|*QaB','max')),**two)
 sc('merge-title',AB+"use QaB\n"+title('G:1900,20'),lay(('QaA|*QaB','max')),**two); sc('merge-title-left',AB+"use QaA\n"+title('G:500,60'),lay(('QaB|*QaA','max')),**two)
 sc('merge-behind',BEHIND+title('G:600,30'),lay(('QaA|*QaB','max')),**two); sc('merge-behind-bar',BEHIND+bar('G:600,30'),lay(('QaA|*QaB','max')),**two)
-sc('merge-tabs',O3+tear('QaA',GL)+"use QaB\n"+title('G:500,30'),lay(('QaA|QaB|*QaC','max')),**three)   # every tab of the window goes along
+sc('merge-tabs',O3+tear('QaA',GL)+"use QaB\n"+title('G:500,30'),lay(('QaA|*QaB|QaC','max')),**three)   # every tab of the window goes along
 sc('merge-not-body',AB+"use QaB\n"+title('G:1900,700'),stay('*QaB','*QaA'),**two); sc('merge-not-own',AB+"use QaB\n"+title('G:700,40'),stay('*QaB','*QaA'),**two)
 sc('merge-esc',AB+"use QaB\n"+title('G:1900,20',' esc'),lay(('*QaB',0,.5),('*QaA',.5,1)),**two)
+sc('merge-nudge',BEHIND+title('G:1700,20',' nudge'),lambda r,o:noerr(o)+ex(sorted(w['tabs'] for w in wsets(o)[-1]['win'])==['*QaA','*QaB'],str(wsets(o)[-1]['win'])),**two); sc('merge-nudge-bar',BEHIND+"pen W:300,20 W:313,25\nwait 900\nwindows\n",stay('*QaA','*QaB'),**two)   # a shaky click right above the other window's top bar
 sc('merge-not-size',AB+"use QaB\n"+title('G:1900,20',' size'),lambda r,o:noerr(o)+ex(sorted(w['tabs'] for w in wsets(o)[-1]['win'])==['*QaA','*QaB'],str(wsets(o)[-1]['win'])),**two)
 sc('merge-covered',AB+"cover 1280 0 1280 1392\nuse QaB\n"+title('G:1900,20'),stay('*QaB','*QaA'),**two); sc('merge-single',"win 300 200 900 700\nwait 200\n"+title('G:1500,300'),stay('*QaA'))
 sc('merge-look',AB+"use QaB\npendown W:300,20\npendrag G:1900,20\nwait 200\nstate\nscreen a\npendrag G:1900,700\nwait 100\nstate\npenup G:1900,700\nwait 500\nwindows\n",lambda r,o:noerr(o)+ex([' drop ' in s for s in states(o)]==[True,False],'the preview')+stay('*QaA','*QaB')(r,o),**two)

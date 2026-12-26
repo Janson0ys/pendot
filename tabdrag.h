@@ -172,25 +172,31 @@ class DropLayer final:public QWidget {
 public:
     QPointer<QScreen> monitor;
     DropSpot hot;
-    DropLayer(QWidget *win,QWidget *note,QPoint p):
+    explicit DropLayer(QWidget *win):
         QWidget(win,Qt::Tool|Qt::FramelessWindowHint|Qt::WindowStaysOnTopHint|Qt::NoDropShadowWindowHint|
                     Qt::WindowDoesNotAcceptFocus|Qt::WindowTransparentForInput),
-        name(label(win)),other(label(win,note)),look(Look::of(win)){
+        look(Look::of(win)){
         setObjectName("PenDotDrop");
         setAttribute(Qt::WA_TransparentForMouseEvents);
         setAttribute(Qt::WA_TranslucentBackground);
         setAttribute(Qt::WA_ShowWithoutActivating);
         QFont f("Microsoft YaHei UI");f.setPixelSize(14);setFont(f);
-        // The tab row can be collapsed or shared by two panes.
-        if(auto *nav=part(win,"NavigationBar");nav && nav->isVisible())
-            header=QRect(nav->mapToGlobal(QPoint()),nav->size());
-        if(auto *bar=tabBars(win).value(0);bar && bar->isVisible()){
-            auto *row=bar->parentWidget();
-            header|=QRect(row->mapToGlobal(QPoint()),row->size());
-        }
         for(auto *w:noteWindows())if(auto *bar=w->findChild<DrawBar*>("PenDotShapeBar",Qt::FindDirectChildrenOnly))bar->yieldTo(this);
+    }
+    DropLayer(QWidget *win,QWidget *note,QPoint p):DropLayer(win){
+        name=label(win);other=label(win,note);
+        header=WorkArea::header(win);
         follow(p);
         show();
+    }
+    void previewJoin(QWidget *target,QScreen *screen){
+        if(isVisible() && hot.target==target && monitor==screen)return;
+        hot={Drop::Join,0,-1,target};
+        monitor=screen;
+        const WorkArea area(screen);
+        setScreen(screen);
+        setGeometry(area.bounds(target).intersected(area.work));
+        show();update();
     }
     void follow(QPoint p){
         auto *s=QGuiApplication::screenAt(p);
@@ -239,6 +245,7 @@ protected:
             const QString next=beside(dest);
             if(!next.isEmpty())preview(hot.half(geometry(),true),next,false);
         }
+        if(panel.isEmpty())return;   // moving a window only shows the join preview
         p.setPen(QPen(look.line,1));p.setBrush(bg);
         p.drawRoundedRect(QRectF(panel).adjusted(.5,.5,-.5,-.5),18,18);
         for(const auto &c:cells){
@@ -254,6 +261,8 @@ protected:
     }
 };
 
+#include "windowmove.h"
+
 class TabDrag final:public QObject {
     static constexpr int SLACK=14;
     QWidget *handle;
@@ -261,10 +270,10 @@ class TabDrag final:public QObject {
     QPushButton *title;
     QPointer<QWidget> note;
     QPointer<DropLayer> layer;
-    QPoint from,anchor;
+    QPoint from,anchor,nextPosition;
     QTimer hold;
     QElapsedTimer penUp;
-    bool down=false,pen=false,moved=false;
+    bool down=false,pen=false,moved=false,moveQueued=false;
     static inline QPointer<TabDrag> held;
     static inline QElapsedTimer finished;
 
@@ -301,6 +310,7 @@ class TabDrag final:public QObject {
         auto *w=handle->window();
         if(!moved){
             moved=true;
+            windowMove().begin(w,from);
             if(w->isFullScreen() || w->isMaximized()){
                 const double fraction=double(anchor.x())/qMax(1,w->width());
                 w->showNormal();
@@ -309,14 +319,25 @@ class TabDrag final:public QObject {
                     w->resize(w->size().boundedTo(available*.8));
                 anchor={qRound(fraction*w->width()),handle->height()/2};
             }
-            w->move(p-anchor);
             // Windows gets the real caption-drag loop, including Snap. Some
             // pen drivers only deliver tablet events without a mouse button.
             INPUT_MESSAGE_SOURCE input{};
             const bool native=(GetAsyncKeyState(VK_LBUTTON)&0x8000) ||
                               (GetCurrentInputMessageSource(&input) && input.deviceType==IMDT_PEN);
-            if(native && w->windowHandle() && w->windowHandle()->startSystemMove())stop();
-        }else w->move(p-anchor);
+            if(native && w->windowHandle()){
+                w->move(p-anchor);
+                if(windowMove().startSystemMove(w)){stop(false);return;}
+            }
+        }
+        windowMove().follow(w);
+        // Coalesce tablet samples delivered together before moving their receiver.
+        nextPosition=p-anchor;
+        if(moveQueued)return;
+        moveQueued=true;
+        QTimer::singleShot(0,this,[this]{
+            moveQueued=false;
+            if(down && moved)handle->window()->move(nextPosition);
+        });
     }
     void move(QPoint p){
         if(!down || (!moved && (p-from).manhattanLength()<SLACK))return;
@@ -328,6 +349,15 @@ class TabDrag final:public QObject {
     void release(QPoint p){
         move(p);
         if(!down)return;
+        if(!bar && !title){
+            if(moved){
+                auto *w=handle->window();
+                w->move(nextPosition);
+                windowMove().finish(w);
+            }
+            stop(false);
+            return;
+        }
         const bool lifted=layer;
         const auto spot=lifted?layer->hot:DropSpot{};
         QPointer<QScreen> screen=lifted?layer->monitor.data():nullptr;
@@ -351,7 +381,8 @@ class TabDrag final:public QObject {
             });
         }
     }
-    void stop(){
+    void stop(bool cancelMove=true){
+        if(cancelMove && down && moved && !bar && !title)windowMove().finish(handle->window(),true);
         if(pen && down)penUp.start();
         down=false;hold.stop();
         if(title)title->setDown(false);
