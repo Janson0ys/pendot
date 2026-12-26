@@ -168,6 +168,9 @@ class Selection final:public QObject {
     QElapsedTimer menuAt;
     int page=-1;
     QWidget *win() const{return v->window();}
+    // Delayed operations dispatch through application-wide actions. The user may have
+    // switched windows, tabs or panes since the input event that scheduled one.
+    bool current()const{return win()->isActiveWindow() && activePaper(win())==v;}
     bool selecting()const{return tool==ToolType::Lasso || tool==ToolType::ObjectSelect;}
     bool images()const {
         auto *b=win()->findChild<QCheckBox*>("PenDotInclude");return b&&b->isChecked();
@@ -214,7 +217,7 @@ class Selection final:public QObject {
         mouse(p,QEvent::MouseButtonPress);mouse(p,QEvent::MouseButtonRelease);
     }
     bool pick(const QPolygonF &path,bool retryInk=false){
-        if(!images()||path.isEmpty()||!v->isVisible()||!win()->isActiveWindow())return false;
+        if(!images()||path.isEmpty()||!current())return false;
         QScopedValueRollback<bool> lock(internal,true);
         const QRectF box=path.boundingRect();
         bool single=box.width()<7 && box.height()<7;
@@ -247,7 +250,7 @@ class Selection final:public QObject {
         return false;
     }
     void afterLoop(QPolygonF path) {
-        if(!unified||tool!=ToolType::Lasso||!v->isVisible()||down||!win()->isActiveWindow())return;
+        if(!unified||tool!=ToolType::Lasso||down||!current())return;
         if(ink){   // still set after a release: the selection was only moved, keep the loop that made it
             if(previousLoop.isEmpty() && path.size()>=3)previousLoop=convert(path,true);
             return;
@@ -255,9 +258,18 @@ class Selection final:public QObject {
         previousLoop.clear();
         if(images())pick(path);
     }
+    void receive(){
+        // The host clipboard is shared by all viewports. Only one may consume the next tap.
+        if(waiting && waiting!=this && waiting->receiving){
+            waiting->receiving=false;
+            if(waiting->win()!=win())
+                if(auto *l=waiting->win()->findChild<QLabel*>("PenDotMessage",Qt::FindDirectChildrenOnly))l->hide();
+        }
+        receiving=true;waiting=this;
+    }
     void arm(){
         if(stored==Stored::Empty)return;
-        receiving=true;waiting=this;
+        receive();
         toast(win(),stored==Stored::Image?QStringLiteral("点一下放图片，点的位置是左上角 · Esc 取消"):QStringLiteral("点一下放置 · Esc 取消"),2800);
     }
     bool put(QPoint p){
@@ -298,7 +310,7 @@ class Selection final:public QObject {
         return ok&&(modified||ink);
     }
     void command(QString id){
-        if(!v->isVisible()||!win()->isActiveWindow()||!selecting())return;
+        if(!selecting()||!current())return;
         receiving=false;
         if(id=="paste"){arm();return;}
         if(id=="write"){returnToWrite();return;}
@@ -380,6 +392,7 @@ public:
         auto *s=paper->findChild<Selection*>("PenDotSelection",Qt::FindDirectChildrenOnly);
         return s?s:new Selection(paper);
     }
+    int pageIndex()const{return page;}
     void side(bool upper) {
         if(down||touching){draw.cancelPull();later=upper?2:1;return;}   // finish the stroke first
         if(openMenu){   // the key that opened the menu closes it, the upper key goes on to writing
@@ -409,16 +422,16 @@ public:
         else if(type==QEvent::TabletRelease||type==QEvent::MouseButtonRelease||
                 (type==QEvent::TabletMove && static_cast<QTabletEvent*>(e)->buttons()==Qt::NoButton)){
             touching=false;
-            if(later)QTimer::singleShot(60,this,[this,upper=later==2]{if(v->isVisible() && win()->isActiveWindow())side(upper);});
+            if(later)QTimer::singleShot(60,this,[this,upper=later==2]{if(current())side(upper);});
             later=0;
         }
-        // Copied in the other pane: the next tap here places it.
-        if(!receiving && !consumeUp && waiting && waiting!=this && waiting->receiving && waiting->win()==win() &&
+        // A copy made in another pane or window can be placed here, even in pen mode.
+        if(!receiving && !consumeUp && waiting && waiting!=this && waiting->receiving &&
            (type==QEvent::MouseButtonPress||type==QEvent::TabletPress)){
             const auto *s=static_cast<QSinglePointEvent*>(e);
             if(s->button()==Qt::LeftButton && !v->childAt(s->position().toPoint()) &&
                !(type==QEvent::MouseButtonPress && static_cast<QMouseEvent*>(e)->source()!=Qt::MouseEventNotSynthesized)){
-                waiting->receiving=false;waiting=this;receiving=true;
+                receive();
             }
         }
         if(!receiving && !consumeUp && draw.filter(e))return true;
@@ -440,7 +453,12 @@ public:
             auto *t=static_cast<QTabletEvent*>(e);p=t->position();button=t->button();
         }else{
             auto *m=static_cast<QMouseEvent*>(e);p=m->position();button=m->button();
-            if(m->source()==Qt::MouseEventSynthesizedBySystem||m->source()==Qt::MouseEventSynthesizedByQt)return false;
+            if(m->source()==Qt::MouseEventSynthesizedBySystem||m->source()==Qt::MouseEventSynthesizedByQt){
+                // The target window may still be using its pen. Don't let the
+                // mouse press promoted from a placement tap write a stray dot.
+                if(consumeUp){e->accept();return true;}
+                return false;
+            }
         }
         if(press&&v->childAt(p.toPoint()))return false;
         if(button==Qt::RightButton || otherClick) {
@@ -454,7 +472,7 @@ public:
                 QTimer::singleShot(0,this,[this,p]{
                     if(put(p.toPoint()))toast(win(),QStringLiteral("已粘贴 · 拖动调整位置"));
                     else if(outside){
-                        receiving=true;waiting=this;
+                        receive();
                         toast(win(),QStringLiteral("这里在纸外，请点在纸面内 · Esc 取消"),2800);
                     }else toast(win(),QStringLiteral("没有放下，请在纸面内重试"));
                 });
@@ -478,7 +496,7 @@ public:
                 QTimer::singleShot(0,this,[this,path]{afterLoop(path);});
             }else if(tool==ToolType::ObjectSelect && unified){
                 QTimer::singleShot(0,this,[this]{
-                    if(tool==ToolType::ObjectSelect&&unified&&!hasObject()&&!down)fire("tool.lasso");
+                    if(tool==ToolType::ObjectSelect&&unified&&!down&&current()&&!hasObject())fire("tool.lasso");
                 });
             }
         }

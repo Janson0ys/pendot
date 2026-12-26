@@ -152,6 +152,27 @@ class Probe final:public QObject{
             QWidget *la=nullptr;for(auto *w:QApplication::topLevelWidgets())if(w->inherits("Launcher"))la=w;if(!la){log("  ERR no shelf");return gap;}
             const QString f=c=="pick"?dir+"/"+a[0]+".snb":QString();
             QTimer::singleShot(0,la,[la,f]{if(f.isEmpty())QMetaObject::invokeMethod(la,"returnToMainWindowRequested",Qt::DirectConnection);else QMetaObject::invokeMethod(la,"notebookSelected",Qt::DirectConnection,Q_ARG(QString,f));});return 1000;}
+        if(c=="readonly"){SetFileAttributesW((LPCWSTR)QDir::toNativeSeparators(dir+"/"+a[0]+".snb/document.json").utf16(),a[1]=="1"?FILE_ATTRIBUTE_READONLY:FILE_ATTRIBUTE_NORMAL);return 1;}
+        if(c=="failopen"||c=="vanish"){   // the note's folder is missing when it is opened in the next new window: for that one attempt, or for good
+            struct Missing:QObject{QString from,to;QSet<QObject*> old;bool once;int state=0;
+                bool eventFilter(QObject *o,QEvent *e)override{
+                    if(state==0&&o->inherits("MainWindow")&&!old.contains(o)){state=1;QDir().rename(from,to);}
+                    else if(state==1&&e->type()==QEvent::Show&&o->inherits("QMessageBox")){state=once?2:1;if(once)QDir().rename(to,from);QTimer::singleShot(150,o,[o]{static_cast<QDialog*>(o)->reject();});}
+                    return false;}};
+            auto *f=new Missing;f->setParent(qApp);f->from=dir+"/"+a[0]+".snb";f->to=f->from+".gone";f->once=c=="failopen";
+            for(auto *w:QApplication::topLevelWidgets())if(w->inherits("MainWindow"))f->old<<w;
+            qApp->installEventFilter(f);return 1;}
+        if(c=="cover"){   // another program's window in front
+            auto *w=new QWidget(nullptr,Qt::Window);w->setObjectName("QACover");w->setStyleSheet("background:#f3efe6");w->setGeometry(a[0].toInt(),a[1].toInt(),a[2].toInt(),a[3].toInt());w->show();w->raise();return gap*4;}
+        if(c=="screen"){   // everything on the screen, the drag picture on top
+            const QRect g=QGuiApplication::primaryScreen()->geometry();QPixmap out(g.size()*1.5);out.setDevicePixelRatio(1.5);out.fill(QColor(0x5b6b7c));QPainter q(&out);
+            auto put=[&](QWidget *w){QPixmap one(w->size()*1.5);one.setDevicePixelRatio(1.5);one.fill(Qt::transparent);w->render(&one,QPoint(),QRegion(),QWidget::DrawChildren);q.drawPixmap(w->geometry().topLeft()-g.topLeft(),one);};
+            QWidget *front=QApplication::activeWindow();
+            for(auto *w:QApplication::topLevelWidgets())if(w->isVisible()&&w!=front&&w->inherits("MainWindow"))put(w);
+            for(auto *w:QApplication::topLevelWidgets())if(w->isVisible()&&w->objectName()=="QACover")put(w);
+            if(front&&front->objectName()!="QACover")put(front);
+            for(auto *w:QApplication::allWidgets())if(w->isVisible()&&w->objectName()=="PenDotDrop"){QElapsedTimer t;t.start();QImage i(w->size()*1.5,QImage::Format_ARGB32_Premultiplied);i.setDevicePixelRatio(1.5);i.fill(Qt::transparent);w->render(&i,QPoint(),QRegion(),QWidget::DrawChildren);log(QString("  drag picture %1 ms").arg(t.nsecsElapsed()/1e6,0,'f',1));put(w);}
+            out.save(dir+"/"+a[0]+".png");return gap;}
         if(c=="nonative"){QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);return 1;}
         if(c=="dialogtext"){auto *d=QApplication::activeModalWidget();auto *l=d?d->findChild<QLineEdit*>("fileNameEdit"):nullptr;if(l)l->setText(dir+"/"+a[0]);else log("  ERR no file dialog");return gap;}
         if(c=="pencolor"){   // the n-th colour button of the pen, left to right
