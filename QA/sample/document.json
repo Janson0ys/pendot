@@ -1,0 +1,40 @@
+{
+ "author": "",
+ "bundle_format_version": 3,
+ "created": "2026-12-26T15:20:42",
+ "default_background": {
+  "color": "#ffffffff",
+  "grid_color": "#80b3e2",
+  "grid_spacing": 32,
+  "line_spacing": 32,
+  "page_height": 1123,
+  "page_width": 794,
+  "type": "lines"
+ },
+ "last_accessed_page": 1,
+ "last_modified": "2026-12-26T15:20:48",
+ "mode": "paged",
+ "name": "BoardQA01",
+ "notebook_id": "65c34156-fa9a-44b6-9e41-9d00087580c5",
+ "page_count": 3,
+ "page_metadata": {
+  "6d7d62ce-57f2-48e3-9204-d1788a0a8c75": {
+   "height": 1123,
+   "width": 794
+  },
+  "df3a6ee6-9fa8-465b-ace2-1664334c02e0": {
+   "height": 1123,
+   "width": 794
+  },
+  "eb9afa0f-88b8-4274-b218-14f1fee060cb": {
+   "height": 1123,
+   "width": 794
+  }
+ },
+ "page_order": [
+  "df3a6ee6-9fa8-465b-ace2-1664334c02e0",
+  "eb9afa0f-88b8-4274-b218-14f1fee060cb",
+  "6d7d62ce-57f2-48e3-9204-d1788a0a8c75"
+ ],
+ "pdf_path": ""
+}

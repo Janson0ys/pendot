@@ -19,7 +19,7 @@ def station():
     u.SetProcessWindowStation(old);return n.value+'\\'+dname,h,d
 uid=lambda:str(uuid.uuid4())
 def book(dst,name,pages=3,image=True,lines=True,mode='paged'):
-    src=SRC/'Board'/'BoardQA01.snb';d=json.loads((src/'document.json').read_text('utf8'))
+    src=Q/'sample';d=json.loads((src/'document.json').read_text('utf8'))
     p=json.loads((src/'pages'/(d['page_order'][-1]+'.json')).read_text('utf8'))
     orig=json.loads((src/'pages'/(d['page_order'][1]+'.json')).read_text('utf8'))['objects'][0]
     order=[uid() for _ in range(pages)]

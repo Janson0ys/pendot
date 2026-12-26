@@ -113,7 +113,7 @@ def wsets(o):   # one list of windows for every "windows" command
     for part in o.split('> windows')[1:]:
         part=part.split('\n> ')[0];l=[]
         for m in re.finditer(r'  win (-?\d+),(-?\d+) (\d+)x(\d+)( max)?( full)? tabs\[(.*?)\]( .*)?',part):
-            t=(m.group(8) or '');l.append(dict(x=int(m[1]),y=int(m[2]),w=int(m[3]),h=int(m[4]),max=bool(m[5]),full=bool(m[6]),tabs=m[7].replace('* ',''),pen=pc(t),active=t.endswith('active')))
+            t=(m.group(8) or '');l.append(dict(x=int(m[1]),y=int(m[2]),w=int(m[3]),h=int(m[4]),max=bool(m[5]),full=bool(m[6]),tabs=m[7].replace('* ',''),pen=pc(t),merge=' merge' in t,active=t.endswith('active')))
         out.append(dict(win=sorted(l,key=lambda w:(w['x'],w['tabs'])),hidden=re.findall(r'  hidden tabs\[(.*?)\]',part),shelf='launcher visible=1' in part,screen=tuple(map(int,re.search(r'screen (-?\d+),(-?\d+) (\d+)x(\d+)',part).groups()))))
     return out
 def lay(*want,at=-1):   # (tabs, from, to) as shares of the screen width; None: only the tabs count; 'max'
@@ -166,6 +166,25 @@ sc('join-behind',AB+"use QaB\nwin 1500 200 800 700\nwait 200\n"+name('G:1900,600
 sc('join-covered',O3+tear('QaC',GL)+"cover 0 0 1280 1392\nuse QaB\n"+tear('QaB','G:600,700'),stay('*QaB','*QaA','*QaC'),**three)
 sc('swap',AB+"use QaB\n"+name(HR),lay(('*QaA',0,.5),('*QaB',.5,1)),**two); sc('resize',AB+"use QaB\n"+name(HBL),lay(('*QaB',0,2/3),('*QaA',2/3,1)),**two)
 sc('tear-again',O2+(tear('QaB',GL)+"use QaB\n"+name('G:1900,700'))*4,lay(('QaA|*QaB','max')),**two)
+# a whole window goes back by its title bar or the grey bar, dropped on the top of the other one
+def bar(to,kind='pen'): return f"{kind} W:300,20 {to}\nwait 900\nwindows\n"
+def title(to,more=''): return f"title {to}{more}\nwait 900\nwindows\n"
+def merges(*want): return lambda r,o:(lambda g:ex(g==list(want),str(g)))([(w['tabs'],w['merge']) for w in wsets(o)[-1]['win']])
+BEHIND=O2+tear('QaB',GR)+"use QaA\nmax\nwait 400\nuse QaB\nwait 200\n"   # QaB on the right half, QaA maximised behind it
+sc('merge-bar',AB+"use QaB\n"+bar('G:1900,20'),both(lay(('QaA|*QaB','max')),act('QaA|*QaB')),**two); sc('merge-bar-mouse',AB+"use QaB\n"+bar('G:1900,20','mouse'),lay(('QaA|*QaB','max')),**two)
+sc('merge-title',AB+"use QaB\n"+title('G:1900,20'),lay(('QaA|*QaB','max')),**two); sc('merge-title-left',AB+"use QaA\n"+title('G:500,60'),lay(('QaB|*QaA','max')),**two)
+sc('merge-behind',BEHIND+title('G:600,30'),lay(('QaA|*QaB','max')),**two); sc('merge-behind-bar',BEHIND+bar('G:600,30'),lay(('QaA|*QaB','max')),**two)
+sc('merge-tabs',O3+tear('QaA',GL)+"use QaB\n"+title('G:500,30'),lay(('QaA|QaB|*QaC','max')),**three)   # every tab of the window goes along
+sc('merge-not-body',AB+"use QaB\n"+title('G:1900,700'),stay('*QaA','*QaB'),**two); sc('merge-not-own',AB+"use QaB\n"+title('G:700,40'),stay('*QaB','*QaA'),**two)
+sc('merge-esc',AB+"use QaB\n"+title('G:1900,20',' esc'),lay(('*QaB',0,.5),('*QaA',.5,1)),**two)
+sc('merge-covered',AB+"cover 1280 0 1280 1392\nuse QaB\n"+title('G:1900,20'),stay('*QaA','*QaB'),**two); sc('merge-single',"win 300 200 900 700\nwait 200\n"+title('G:1500,300'),stay('*QaA'))
+sc('merge-look',AB+"use QaB\npendown W:300,20\npendrag G:1900,20\nwait 200\nstate\nscreen a\npendrag G:1900,700\nwait 100\nstate\npenup G:1900,700\nwait 500\nwindows\n",lambda r,o:noerr(o)+ex([' drop ' in s for s in states(o)]==[True,False],'the preview')+stay('*QaA','*QaB')(r,o),**two)
+sc('merge-free',O3+tear('QaC',GL)+"use QaC\nwin 100 300 700 600\nwait 200\n"+title('G:1900,20'),lay(('QaA|QaB|*QaC',.5,1)),**three)   # not side by side before: the other window keeps its place
+# or by one click on the button that is there while two windows are open
+sc('merge-button',AB+"use QaB\nwindows\nhit PenDotMerge\nwait 900\nwindows\n",both(lambda r,o:ex([w['merge'] for w in wsets(o)[-2]['win']]==[True,True],'no button on both'),lay(('*QaB|QaA','max')),merges(('*QaB|QaA',False))),**two)
+sc('merge-button-other',BEHIND+"use QaA\nhit PenDotMerge\nwait 900\nwindows\n",lay(('*QaA|QaB','max')),**two); sc('merge-button-alone',"windows\n",merges(('*QaA',False)))
+sc('merge-button-three',O3+tear('QaC',GL)+"use QaA\n"+tear('QaA',HBR)+"use QaC\nhit PenDotMerge\nwait 1200\nwindows\n",lambda r,o:noerr(o)+(lambda g:ex(len(g)==1 and sorted(g[0]['tabs'].split('|'))==['*QaC','QaA','QaB'] and not g[0]['merge'],str(g)))(wsets(o)[-1]['win']),**three)
+sc('merge-button-shelf',AB+"use QaA\nfire navigation.launcher\nwait 900\nuse -\nshelfback\nuse QaA\nhit PenDotMerge\nwait 900\nwindows\n",lay(('*QaA|QaB','max')),**two)
 # nothing gets lost on the way
 FITW="fire zoom.fit_width\nwait 200\n"
 def at0(r,tag,book): return sorted(round(q['x0'],-1) for q in inks(r,tag,book))
@@ -174,6 +193,11 @@ sc('join-ink',AB+"use QaB\n"+FITW+"pen d:300,400 d:340,410\nwait 150\n"+name('G:
 # whatever goes wrong, the note is open once, in the window it came from
 def kept(xs,*want): return lambda r,o:ex([w['tabs'] for w in wsets(o)[-1]['win']]==list(want),str([w['tabs'] for w in wsets(o)[-1]['win']]))+ex(not wsets(o)[-1]['hidden'],'hidden window')+ex(at0(r,'a','QaB')==xs,f"ink {at0(r,'a','QaB')}")
 INKB=O2+FITW+"pen d:300,400 d:340,410\nwait 150\n"
+MINK=AB+"use QaB\n"+FITW+"pen d:300,300 d:340,310\nuse QaA\n"+FITW+"pen d:500,300 d:540,310\nwait 150\n"
+def mink(r,o): return ex(at0(r,'b','QaB')==[300] and at0(r,'b','QaA')==[500],f"QaB {at0(r,'b','QaB')} QaA {at0(r,'b','QaA')}")
+sc('merge-ink',MINK+"use QaB\n"+title('G:1900,20')+"fire file.save\nwait 400\nsnap b\n",both(lay(('QaA|*QaB','max')),lambda r,o:ex(at0(r,'b','QaB')==[300],str(at0(r,'b','QaB')))),**two)
+sc('merge-button-ink',MINK+"use QaA\nhit PenDotMerge\nwait 900\nwindows\nfire file.save\nwait 400\nsnap b\n",both(lay(('*QaA|QaB','max')),mink),**two)
+for n,go in (('title',"use QaB\n"+title('G:1900,20')),('button',"use QaA\nhit PenDotMerge\nwait 900\n")): sc('merge-readonly-'+n,MINK+"readonly QaB 1\n"+go+"state\ndialog OK\nwait 500\nreadonly QaB 0\nwindows\nuse QaB\nfire file.save\nwait 400\nuse QaA\nfire file.save\nwait 400\nsnap b\n",both(lay(('*QaB',0,.5),('*QaA',.5,1)),mink),**two)
 sc('tear-readonly',INKB+f"readonly QaB 1\npen t:QaB {GL}\nwait 900\nstate\ndialog OK\nwait 500\nreadonly QaB 0\nwindows\nfire file.save\nwait 400\nsnap a\n",kept([300],'QaA|*QaB'),**two)
 sc('tear-fail',INKB+"failopen QaB\n"+tear('QaB',GL)+"wait 500\nwindows\nstate\npen d:500,300 d:540,310\nwait 150\nfire file.save\nwait 400\nsnap a\n",both(kept([300,500],'QaA|*QaB'),lambda r,o:ex('放回原窗口' in o,'nothing said')),**two)
 sc('tear-gone',O2+"vanish QaB\n"+tear('QaB',GL)+"wait 900\nwindows\nstate\n",lambda r,o:ex([w['tabs'] for w in wsets(o)[-1]['win']]==['*QaA'],str(wsets(o)[-1]['win']))+ex('未能全部恢复' in o,'nothing said'),**two)

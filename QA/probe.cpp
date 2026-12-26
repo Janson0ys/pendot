@@ -10,11 +10,11 @@ static POINT fake={-1,-1};
 static BOOL WINAPI getPos(LPPOINT p){if(fake.x==-1)return FALSE;*p=fake;return TRUE;}
 static BOOL WINAPI setPos(int x,int y){fake={x,y};return TRUE;}
 // Windows answers WindowFromPoint only on the desktop the user sees, and Qt loses WS_VISIBLE in full screen on any other. Same rules here: front to back, skipping what lets clicks through.
+static BOOL WINAPI isVisible(HWND h){auto *w=QWidget::find(WId(h));return w?w->isVisible():bool(GetWindowLongW(h,GWL_STYLE)&WS_VISIBLE);}
 static HWND WINAPI windowAt(POINT p){
     struct Find{POINT p;HWND hit;} f{p,nullptr};
     EnumWindows([](HWND h,LPARAM a)->BOOL{auto *f=reinterpret_cast<Find*>(a);RECT r;
-        auto *w=QWidget::find(WId(h));
-        if(!(w?w->isVisible():bool(GetWindowLongW(h,GWL_STYLE)&WS_VISIBLE))||IsIconic(h)||(GetWindowLongW(h,GWL_EXSTYLE)&WS_EX_TRANSPARENT)||!GetWindowRect(h,&r)||!PtInRect(&r,f->p))return TRUE;
+        if(!isVisible(h)||IsIconic(h)||(GetWindowLongW(h,GWL_EXSTYLE)&WS_EX_TRANSPARENT)||!GetWindowRect(h,&r)||!PtInRect(&r,f->p))return TRUE;
         f->hit=h;return FALSE;},LPARAM(&f));
     return f.hit;}
 static int patchImport(const wchar_t *mod,const char *name,void *fn){
@@ -153,6 +153,7 @@ class Probe final:public QObject{
                 QString s=QString("  win %1,%2 %3x%4%5%6 tabs[%7]").arg(w->x()).arg(w->y()).arg(w->width()).arg(w->height()).arg(w->isMaximized()?" max":"").arg(w->isFullScreen()?" full":"").arg(tabs(w).join("|"));
                 for(auto *b:w->findChildren<QAbstractButton*>())if(b->inherits("ToolButton")&&b->isVisible()&&b->isChecked())s+=" btn["+b->toolTip()+"]";
                 for(auto *b:w->findChildren<QWidget*>())if(b->inherits("ColorPresetButton")&&b->property("selected").toBool()&&QString(b->parentWidget()->metaObject()->className())=="PenSubToolbar")s+=" pen="+b->property("color").value<QColor>().name();
+                for(auto *b:w->findChildren<QAbstractButton*>("PenDotMerge"))if(b->isVisible())s+=" merge";
                 log(s+(w==QApplication::activeWindow()?" active":""));}
             for(auto *w:QApplication::topLevelWidgets())if(w->inherits("MainWindow")&&!w->isVisible())log("  hidden tabs["+tabs(w).join("|")+"]");
             for(auto *w:QApplication::topLevelWidgets())if(w->inherits("Launcher"))log(QString("  launcher visible=%1").arg(w->isVisible()));
@@ -172,6 +173,12 @@ class Probe final:public QObject{
             auto *f=new Missing;f->setParent(qApp);f->from=dir+"/"+a[0]+".snb";f->to=f->from+".gone";f->once=c=="failopen";
             for(auto *w:QApplication::topLevelWidgets())if(w->inherits("MainWindow"))f->old<<w;
             qApp->installEventFilter(f);return 1;}
+        if(c=="title"){   // the messages Windows sends while the title bar is dragged to a place on the screen; "title G:x,y esc" gives up
+            const auto n=a[0].mid(2).split(',');const QPoint to(n[0].toInt(),n[1].toInt()),from=m->mapToGlobal(QPoint(300,-15)),was=m->pos();const HWND h=HWND(m->winId());
+            const double k=m->devicePixelRatio();SendMessageW(h,WM_ENTERSIZEMOVE,0,0);
+            for(int i=1;i<=6;++i){const QPoint now=from+(to-from)*i/6;fake={qRound(now.x()*k),qRound(now.y()*k)};m->move(was+now-from);RECT r;GetWindowRect(h,&r);SendMessageW(h,WM_MOVING,HTCAPTION,LPARAM(&r));QCoreApplication::processEvents();}
+            if(a.size()>1){m->move(was);RECT r;GetWindowRect(h,&r);SendMessageW(h,WM_MOVING,HTCAPTION,LPARAM(&r));}
+            SendMessageW(h,WM_EXITSIZEMOVE,0,0);return gap*4;}
         if(c=="cover"){   // another program's window in front
             auto *w=new QWidget(nullptr,Qt::Window);w->setObjectName("QACover");w->setStyleSheet("background:#f3efe6");w->setGeometry(a[0].toInt(),a[1].toInt(),a[2].toInt(),a[3].toInt());w->show();w->raise();return gap*4;}
         if(c=="screen"){   // everything on the screen, the drag picture on top
@@ -311,6 +318,7 @@ public:
         pen=new QPointingDevice("QA pen",77,QInputDevice::DeviceType::Stylus,QPointingDevice::PointerType::Pen,
             QInputDevice::Capability::Position|QInputDevice::Capability::Pressure|QInputDevice::Capability::Hover,1,3,QString(),QPointingDeviceUniqueId(),this);
         QWindowSystemInterface::registerInputDevice(pen);
+        if(!qEnvironmentVariableIsSet("QA_SHOW"))patchImport(L"snpendot.dll","IsWindowVisible",(void*)isVisible);
         log(QString("hooks %1 %2 %3").arg(patchImport(L"qwindows.dll","GetCursorPos",(void*)getPos)).arg(patchImport(L"qwindows.dll","SetCursorPos",(void*)setPos)).arg(qEnvironmentVariableIsSet("QA_SHOW")?0:patchImport(L"snpendot.dll","WindowFromPoint",(void*)windowAt)));
         fake={600,400};
         QFile f(dir+"/script.txt");if(f.open(QIODevice::ReadOnly))lines=QString::fromUtf8(f.readAll()).split('\n');
