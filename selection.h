@@ -171,8 +171,6 @@ class Selection final:public QObject {
     bool outside=false;
     static inline QPointer<Selection> waiting;   // the viewport whose copy is waiting for a tap
     QElapsedTimer menuAt;
-    QPointF pan;
-    bool gotPan=false;
     int page=-1;
     QWidget *win() const{return v->window();}
     bool selecting()const{return tool==ToolType::Lasso || tool==ToolType::ObjectSelect;}
@@ -193,16 +191,9 @@ class Selection final:public QObject {
                        t==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);
         QApplication::sendEvent(v,&ev);
     }
-    bool camera(QPointF &origin,qreal &unit){   // document point = origin + pixel * unit
-        gotPan=false;QPointF c;
-        if(!QMetaObject::invokeMethod(v,"scrollBy",Qt::DirectConnection,Q_ARG(QPointF,QPointF()),Q_ARG(bool,false))||!gotPan||
-           !QMetaObject::invokeMethod(v,"currentCenterPosition",Qt::DirectConnection,Q_RETURN_ARG(QPointF,c)))return false;
-        origin=pan;unit=(c.x()-pan.x())/(v->width()/2.);
-        return qIsFinite(unit)&&unit>0;
-    }
     QPolygonF convert(const QPolygonF &path,bool toDocument){
         QPointF o;qreal u=1;QPolygonF out;
-        if(camera(o,u))for(const auto &p:path)out<<(toDocument?o+p*u:(p-o)/u);
+        if(dashes->camera(o,u))for(const auto &p:path)out<<(toDocument?o+p*u:(p-o)/u);
         return out;
     }
     // The canvas shows an open hand beside the pages. It allows some slack around each page.
@@ -302,7 +293,7 @@ class Selection final:public QObject {
         if(!fire("tool.lasso")||tool!=ToolType::Lasso)return false;
         QPointF spot=p,old;qreal z=1;
         if(!ontoPage(spot)){outside=true;return false;}
-        if(!camera(old,z))return false;
+        if(!dashes->camera(old,z))return false;
         const QPointF center(v->width()/2.,v->height()/2.);
         auto setPan=[&](QPointF x){return QMetaObject::invokeMethod(v,"setPanOffset",Qt::DirectConnection,Q_ARG(QPointF,x),Q_ARG(bool,false));};
         if(!setPan(old+(spot-center)*z))return false;
@@ -377,7 +368,6 @@ private slots:
     void onCopyInk(bool value){if(value){clipboardOK=true;stored=Stored::Ink;}else if(stored==Stored::Ink)stored=Stored::Empty;}
     void onCopyImage(bool value){if(value){clipboardOK=true;stored=Stored::Image;}else if(stored==Stored::Image)stored=Stored::Empty;}
     void onPage(int n){page=n;}
-    void onPan(QPointF pt){pan=pt;gotPan=true;}
     void onModified(){modified=true;}
 public:
     explicit Selection(QWidget *paper):QObject(paper),v(paper),dashes(new Dashes(paper)),draw(v,dashes) {   // its filter runs after this one
@@ -387,9 +377,7 @@ public:
         connect(v,SIGNAL(strokeClipboardChanged(bool)),this,SLOT(onCopyInk(bool)));
         connect(v,SIGNAL(objectClipboardChanged(bool)),this,SLOT(onCopyImage(bool)));
         connect(v,SIGNAL(currentPageChanged(int)),this,SLOT(onPage(int)));
-        connect(v,SIGNAL(panChanged(QPointF)),this,SLOT(onPan(QPointF)));
         connect(v,SIGNAL(documentModified()),this,SLOT(onModified()));
-        dashes->pixel=[this]{QPointF o;qreal u=0;return camera(o,u)?u:0;};
         v->installEventFilter(this);
     }
     static Selection* of(QWidget *paper) {

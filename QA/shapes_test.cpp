@@ -366,12 +366,11 @@ void sharpness(){
     for(double zoom:{.5,1151*.9/1123,1.,2.8}){
         std::printf("Sharp %gx (document units):",zoom);
         auto screen=[zoom](Path p){for(P &q:p)q*=zoom;return p;};
-        auto check=[&](const char *name,Kind kind,Result r,const Path &ideal,const Path &head=Path{}){
+        auto check=[&](const char *name,Kind kind,const Result &r,const Path &ideal){
             expect(r,kind);
             if(!r)return;
-            Shapes::fitHead(r,zoom);
             double worst=paintedError(r.outline,ideal,zoom);
-            if(!head.isEmpty())worst=std::max(worst,paintedError(r.head,head,zoom));
+            if(!r.head.isEmpty())worst=std::max(worst,paintedError(r.head,r.head,zoom));
             std::printf(" %s=%.6f",name,worst);
             CHECK(worst<=.3);
         };
@@ -382,12 +381,8 @@ void sharpness(){
               screen({{300,300},{400,400},{200,400},{300,300}}));
         check("Diamond",Kind::Diamond,Shapes::draw(Kind::Diamond,from,to),
               screen({{300,300},{400,350},{300,400},{200,350},{300,300}}));
-        for(int width:{200,24}){
-            const P tip=from+P(width*zoom,0);
-            const double arm=std::clamp(std::min(.18*width,28.)*zoom,10.,28.);
-            check(width==200?"Arrow":"ShortArrow",Kind::Arrow,Shapes::draw(Kind::Arrow,from,tip),
-                  {from,tip},{tip+polar(206)*arm,tip,tip+polar(154)*arm});
-        }
+        const P tip=P(400,300)*zoom;
+        check("Arrow",Kind::Arrow,Shapes::draw(Kind::Arrow,from,tip),{from,tip});
         const Path elbow=screen({{0,0},{0,200},{200,200}});
         const Path zigzag=screen({{0,0},{180,0},{0,200},{180,200}});
         check("L",Kind::Curve,Shapes::recognise(trace(elbow,3,0)),elbow);

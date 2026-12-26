@@ -87,15 +87,6 @@ inline Result box(Kind k,Point c,Point u,Point v){
 }
 } // namespace Detail
 
-// Keep the screen-space limits, but don't let a zoomed-out arrow extend
-// beyond the 28 document unit arms used at normal scale.
-inline void fitHead(Result &shape,double zoom){
-    auto &head=shape.head;
-    if(head.size()!=3||zoom>=1)return;
-    const double limit=std::max(10.,28*zoom),arm=Detail::len(head.first()-head[1]);
-    if(arm>limit)for(int i:{0,2})head[i]=head[1]+(head[i]-head[1])*(limit/arm);
-}
-
 // Sample a single solid stroke after choosing its start and cutting any dashes.
 // Catmull-Rom borrows a tangent from the next edge. Keep its first sample
 // close to the vertex, with some clearance above the pen's 1.5 px cutoff.

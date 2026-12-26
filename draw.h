@@ -237,7 +237,7 @@ class Draw final:public QObject {
     QTimer timer;
     QElapsedTimer still;
     InkSamples raw;
-    QPointF anchor;
+    QPointF anchor,tip,drift;
     std::unique_ptr<QEvent> press;
     Brush pen{};
     Shapes::Kind kind=Shapes::Kind::Ellipse;
@@ -264,6 +264,17 @@ class Draw final:public QObject {
             else if(qAbs(d.x())<=slope*qAbs(d.y()))to.setX(from.x());
         }
         return Shapes::draw(kind,from,to);
+    }
+    void preview(){
+        overlay()->preview(draw(tip),pen,raw.weights.isEmpty()?1:raw.weights.last());
+    }
+    void panned(QPointF shift){
+        // Entering the other pane nudges its page by half a pixel and back.
+        if(state==Hand && (drift+=shift).manhattanLength()>1)cancel();
+        if(state!=Drag)return;
+        // The start moves with the paper, the tip stays at the pointer.
+        raw.points.first()+=shift;
+        preview();
     }
     void sample(QPointF p){
         raw.points<<p;
@@ -300,6 +311,8 @@ public:
         bar->attach(v);
         timer.setTimerType(Qt::PreciseTimer);timer.setSingleShot(true);
         connect(&timer,&QTimer::timeout,this,&Draw::pause);
+        connect(ink,&Dashes::panned,this,&Draw::panned);
+        connect(ink,&Dashes::zoomed,this,&Draw::cancel);
         for(auto *b:{bar->mode,bar->hold,bar->ruler,bar->dashed})connect(b,&QAbstractButton::toggled,this,&Draw::settings);
         settings();
     }
@@ -331,12 +344,13 @@ public:
             if(!ink->inside(p,mode))return false;
             tablet=stylus;dashed=bar->dashed->isChecked();
             if(mode){
-                if(!bar->focusPaper(v) || (ink->tool!=ToolType::Pen && ink->tool!=ToolType::Marker)){
+                if(!bar->focusPaper(v) || (ink->tool!=ToolType::Pen && ink->tool!=ToolType::Marker) || !ink->syncView()){
                     state=Consume;e->accept();return true;
                 }
-                state=Drag;kind=bar->kind();pen=ink->brush(dashed);raw.points<<p;
+                kind=bar->kind();pen=ink->brush(dashed);raw.points<<p;tip=p;state=Drag;
             }else{
-                state=Hand;press.reset(e->clone());ink->observe(true);
+                if(!ink->syncView())return false;
+                state=Hand;drift={};press.reset(e->clone());ink->observe(true);
             }
         }else if(tablet!=stylus)return false;
         if(eraser || (!end && !(s->buttons()&Qt::LeftButton)))cancel();
@@ -358,7 +372,7 @@ public:
             if(shape && bar && bar->mode->isChecked() && !bar->ruler->isChecked())
                 ink->put(e,std::move(shape),raw,pen,false);
             clear();
-        }else if(!begin)overlay()->preview(draw(p),pen,raw.weights.isEmpty()?1:raw.weights.last());
+        }else if(!begin){tip=p;preview();}
         e->accept();return true;
     }
 };

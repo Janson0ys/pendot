@@ -1,11 +1,9 @@
 #pragma once
-#include <functional>
 
 struct Brush {
     QColor color;
-    qreal width,dash,gap,zoom;
-    void fit(Shapes::Result &shape){
-        Shapes::fitHead(shape,zoom);
+    qreal width,dash,gap;
+    void fit(const Shapes::Result &shape){
         if(!dash)return;
         qreal length=0;
         for(int i=1;i<shape.outline.size();++i)length+=QLineF(shape.outline[i-1],shape.outline[i]).length();
@@ -40,7 +38,8 @@ class Dashes final:public QObject {
     static inline bool synthetic=false;
     bool active=false,down=false,drawing=false,straight=false;
     qreal zoom=0,left=0,dash=0,gap=0;
-    QPointF start,last;
+    QPointF start,last,pan;
+    bool gotPan=false,viewMoved=false;
     enum Receipt { Idle,UndoEnabled,RedoCleared,Strokes,Modified,Complete,Invalid };
     int receipt=Idle,pieces=0;
     bool checking=false;
@@ -110,20 +109,16 @@ class Dashes final:public QObject {
             }
         return width;
     }
-    void scale(){
-        if(zoom<=0 && pixel)if(const qreal u=pixel();u>0)zoom=1/u;
-        if(zoom<=0)zoom=1;
-    }
     bool begin(const QPointF &at){
         auto *b=v->window()->findChild<QCheckBox*>("PenDotDash");
         if(!b || !b->isChecked() || (tool!=ToolType::Pen && tool!=ToolType::Marker) || !onPaper(at))return false;
-        scale();
+        if(!syncView())return false;
         const qreal w=thickness();
         dash=(8+1.5*w)*zoom;gap=(6+2*w)*zoom;   // round ends take one width off the gap
         straight=false;
         for(auto *s:v->window()->findChildren<QAbstractButton*>())
             if(s->inherits("ToggleButton") && s->toolTip().endsWith("(/)"))straight=s->isChecked();
-        ++lines;start=last=at;left=dash;drawing=down=true;
+        ++lines;start=last=at;left=dash;drawing=down=true;viewMoved=false;
         return true;
     }
     void shapeMoves(QEvent *e,const QPolygonF &path){
@@ -239,8 +234,23 @@ class Dashes final:public QObject {
     }
 private slots:
     void onZoom(qreal z){
-        if(checking && zoom>0 && zoom!=z)pieces=-1;
-        zoom=z;
+        if(qFuzzyCompare(zoom,z))return;
+        if(checking && zoom>0)pieces=-1;
+        if(active){
+            // Keep the unfinished dash in document units across a zoom and its following pan.
+            const qreal ratio=z/zoom;
+            start*=ratio;last*=ratio;left*=ratio;dash*=ratio;gap*=ratio;viewMoved=true;
+        }
+        zoom=z;gotPan=false;   // Changing zoom can clamp the pan without a pan signal.
+        emit zoomed();
+    }
+    void onPan(QPointF pt){
+        const QPointF shift=(pan-pt)*zoom;
+        pan=pt;gotPan=true;
+        // scrollBy(0) also emits panChanged, even halfway through a stroke.
+        if(shift.isNull())return;
+        if(active){start+=shift;last+=shift;viewMoved=true;}
+        emit panned(shift);
     }
     void onPage(int){
         // Synthetic dash presses may cross pages. A separate page change can also drop history.
@@ -260,11 +270,14 @@ private slots:
     }
     void onPageModified(int page){if(news>=0 && newsPage<0)newsPage=page;}
     void onStrokes(){confirm(Strokes);newsInk=real=true;}
+signals:
+    void panned(QPointF shift);
+    void zoomed();
 public:
     ToolType tool=ToolType::Pen;
-    std::function<qreal()> pixel;   // document units per pixel
     explicit Dashes(QWidget *paper):QObject(paper),v(paper){
         connect(v,SIGNAL(zoomChanged(qreal)),this,SLOT(onZoom(qreal)));
+        connect(v,SIGNAL(panChanged(QPointF)),this,SLOT(onPan(QPointF)));
         connect(v,SIGNAL(currentPageChanged(int)),this,SLOT(onPage(int)));
         connect(v,SIGNAL(undoAvailableChanged(bool)),this,SLOT(onUndo(bool)));
         connect(v,SIGNAL(redoAvailableChanged(bool)),this,SLOT(onRedo(bool)));
@@ -274,6 +287,20 @@ public:
         v->installEventFilter(this);
     }
     static bool own(){return synthetic;}
+    bool camera(QPointF &origin,qreal &unit){   // document point = origin + pixel * unit
+        gotPan=false;QPointF c;
+        if(!QMetaObject::invokeMethod(v,"scrollBy",Qt::DirectConnection,Q_ARG(QPointF,QPointF()),Q_ARG(bool,false))||!gotPan||
+           !QMetaObject::invokeMethod(v,"currentCenterPosition",Qt::DirectConnection,Q_RETURN_ARG(QPointF,c)))return false;
+        origin=pan;unit=(c.x()-pan.x())/(v->width()/2.);
+        return qIsFinite(unit)&&unit>0;
+    }
+    bool syncView(){
+        if(gotPan && zoom>0)return true;
+        QPointF origin;qreal unit;
+        if(!camera(origin,unit))return false;
+        zoom=1/unit;
+        return true;
+    }
     bool ready()const{
         auto *win=v->window();
         return v->isVisible() && win->isActiveWindow() && activePaper(win)==v && !editable() &&
@@ -288,10 +315,9 @@ public:
         return true;
     }
     Brush brush(bool dashed){
-        scale();
         QColor color(Qt::black);
         const qreal w=thickness(&color);
-        return {color,w*zoom,dashed?(8+1.5*w)*zoom:0,dashed?(6+2*w)*zoom:0,zoom};
+        return {color,w*zoom,dashed?(8+1.5*w)*zoom:0,dashed?(6+2*w)*zoom:0};
     }
     void observe(bool on){checking=on;pieces=0;}
     bool holding(bool dashed)const{return checking && pieces>=0 && pieces<=100 && active==dashed && (!active || !straight);}
@@ -302,10 +328,9 @@ public:
             lift(e,last);   // a gap in a dashed line has already lifted the pen
             checking=false;
         }
-        if(!shape || !ready() || (replace && pieces<=0))return;
+        if(!shape || !ready() || (replace && pieces<=0) || !prepare(shape,raw.points.first()))return;
         const Brush original=pen;
         pen.fit(shape);
-        if(!prepare(shape,raw.points.first()))return;
         const int hand=lines;
         QScopedValueRollback<qreal> uniform(pressure,raw.median());
         if(replace && !removeHand(hand))return;
@@ -355,8 +380,14 @@ public:
         if(release && s->button()!=Qt::LeftButton)return false;
         if(!release && !(s->buttons()&Qt::LeftButton)){active=down=false;return false;}
         if(straight && !release)return false;
+        if(!gotPan)syncView();
         if(straight)ruled(e,at);
-        else{walk(e,at);if(release)lift(e,at);}
+        else{
+            // A release alone after scrolling must not draw from the old tip to the cursor.
+            if(!release || !viewMoved)walk(e,at);
+            if(release)lift(e,last);
+            viewMoved=false;
+        }
         if(release)active=false;
         e->accept();return true;
     }
