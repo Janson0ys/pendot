@@ -309,7 +309,7 @@ public:
         pen=new QPointingDevice("QA pen",77,QInputDevice::DeviceType::Stylus,QPointingDevice::PointerType::Pen,
             QInputDevice::Capability::Position|QInputDevice::Capability::Pressure|QInputDevice::Capability::Hover,1,3,QString(),QPointingDeviceUniqueId(),this);
         QWindowSystemInterface::registerInputDevice(pen);
-        log(QString("hooks %1 %2 %3").arg(patchImport(L"qwindows.dll","GetCursorPos",(void*)getPos)).arg(patchImport(L"qwindows.dll","SetCursorPos",(void*)setPos)).arg(patchImport(L"snpendot.dll","WindowFromPoint",(void*)windowAt)));
+        log(QString("hooks %1 %2 %3").arg(patchImport(L"qwindows.dll","GetCursorPos",(void*)getPos)).arg(patchImport(L"qwindows.dll","SetCursorPos",(void*)setPos)).arg(qEnvironmentVariableIsSet("QA_SHOW")?0:patchImport(L"snpendot.dll","WindowFromPoint",(void*)windowAt)));
         fake={600,400};
         QFile f(dir+"/script.txt");if(f.open(QIODevice::ReadOnly))lines=QString::fromUtf8(f.readAll()).split('\n');
         QTimer::singleShot(900,this,&Probe::step);
