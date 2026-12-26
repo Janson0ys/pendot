@@ -257,4 +257,8 @@ sc('hold-canvas',"fire file.new_edgeless\nwait 900\npendraw "+' '.join('w:%.4f,%
 sc('hold-sharp',FIT+hold(BOX)+"snap a\n",lambda r,o:(lambda q:sharp('a',((q['x0'],q['y0']),(q['x1'],q['y0']),(q['x1'],q['y1']),(q['x0'],q['y1']),(q['x0'],q['y0'])))(r,o))(inks(r,'a')[0]))
 sc('hold-full',FIT+MANY+hold(RING)+URU,both(count(dict(a=105,b=104,c=105)),lambda r,o:ex(not any(q['y0']<600 for q in inks(r,'b')),'the wrong stroke went')))
 sc('hold-synth',SY+hold(RING)+URU,both(oval('a',300,350,70,70,4),count(dict(a=1,b=0,c=1))))
+# shapes: the strip gives way
+def bar(s): m=re.search(r'bar=(\d+),(\d+),(\d+)x(\d+)',s);return m and tuple(map(int,m.groups()))
+sc('shape-bar-drag',O2+dg('QaB',L2)+SH+"state\npendown t:QaB\npendrag W:450,180\nwait 150\nstate\npenup W:450,600\nwait 400\nstate\n",lambda r,o:noerr(o)+ex([(bool(bar(s)),'shape=1' in s) for s in states(o)]==[(True,True),(False,True),(True,True)],str([(bar(s),'shape=1' in s) for s in states(o)])),**two)
+sc('shape-bar-gap',O2+SH+"state\n"+SH+dg('QaB',L2)+SH+"state\n",lambda r,o:(lambda a,b:noerr(o)+ex(a and b and b[1]-a[1]==3 and a[2:]==b[2:]==(322,42),f'{a} then {b}'))(*[bar(s) for s in states(o)]),**two)
 
