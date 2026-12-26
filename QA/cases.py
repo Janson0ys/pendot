@@ -261,4 +261,9 @@ sc('hold-synth',SY+hold(RING)+URU,both(oval('a',300,350,70,70,4),count(dict(a=1,
 def bar(s): m=re.search(r'bar=(\d+),(\d+),(\d+)x(\d+)',s);return m and tuple(map(int,m.groups()))
 sc('shape-bar-drag',O2+dg('QaB',L2)+SH+"state\npendown t:QaB\npendrag W:450,180\nwait 150\nstate\npenup W:450,600\nwait 400\nstate\n",lambda r,o:noerr(o)+ex([(bool(bar(s)),'shape=1' in s) for s in states(o)]==[(True,True),(False,True),(True,True)],str([(bar(s),'shape=1' in s) for s in states(o)])),**two)
 sc('shape-bar-gap',O2+SH+"state\n"+SH+dg('QaB',L2)+SH+"state\n",lambda r,o:(lambda a,b:noerr(o)+ex(a and b and b[1]-a[1]==3 and a[2:]==b[2:]==(322,42),f'{a} then {b}'))(*[bar(s) for s in states(o)]),**two)
+# shapes: the page moves under the pen
+sc('hold-scroll',f"pendraw {RING}\nwait 450\nwheel -240\nwait 1200\npenup {last(RING)}\nwait 150\nsnap a\n",boxed('a',230,277,369,421,1,4))
+sc('hold-scroll-early',f"pendraw {RING}\nwait 100\nwheel -240\nwait 1300\npenup {last(RING)}\nwait 150\nsnap a\n",boxed('a',230,277,369,421,1,4))
+sc('shape-scroll',PICK('rect')+"pendown d:200,300\npendrag d:260,360\nwheel -240\npendrag d:300,400\npenup d:300,400\nwait 150\nsnap a\n",boxed('a',200,300,300,400))
+sc('shape-steps',PICK('rect')+"pendown d:200,300\npendrag d:260,360\npendrag d:300,400\npenup d:300,400\nwait 150\nsnap a\n",boxed('a',200,300,300,400))
 

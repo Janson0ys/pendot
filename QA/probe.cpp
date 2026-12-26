@@ -177,6 +177,7 @@ class Probe final:public QObject{
         if(c=="include"){auto *cb=m->findChild<QCheckBox*>("PenDotInclude");if(!cb)log("  FAIL no switch");else if(cb->isChecked()!=(a[0]=="1"))cb->click();return gap;}
         if(c=="view"){auto l=views();view=a[0]=="-"?nullptr:l.value(a[0].toInt());return 1;}
         if(c=="focus"){if(cur())cur()->setFocus();return gap;}
+        if(c=="wheel"){auto *w=cur();const QPointF p=QRectF(w->rect()).center();QWheelEvent e(p,w->mapToGlobal(p),QPoint(),QPoint(0,a[0].toInt()),Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);QApplication::sendEvent(w,&e);return gap;}
         if(c=="page"){QMetaObject::invokeMethod(cur(),"scrollToPage",Qt::DirectConnection,Q_ARG(int,a[0].toInt()));return gap*3;}
         if(c=="tab"){for(auto *b:m->findChildren<QTabBar*>())if(b->inherits("TabBar"))for(int i=0;i<b->count();i++)if(b->tabText(i).endsWith(a[0]))b->setCurrentIndex(i);return gap*3;}
         if(c=="split"){for(auto *b:m->findChildren<QTabBar*>())if(b->inherits("TabBar"))for(int i=0;i<b->count();i++)if(b->tabText(i).endsWith(a[0])){QMetaObject::invokeMethod(b,"splitRequested",Qt::DirectConnection,Q_ARG(int,i));return gap*4;}return gap;}
