@@ -324,6 +324,106 @@ void drawing(){
     for(double length:{6.,30.,80.,400.})drag(Kind::Arrow,from,from+P(length,0));
 }
 
+// PenController decimates against the last point kept, in document coordinates.
+double paintedError(const Path &path,Path ideal,double zoom){
+    Path stored;
+    const double threshold=1.5/zoom;
+    const auto samples=Shapes::stroke(path);
+    for(P p:samples){
+        p/=zoom;
+        if(!stored.isEmpty()){
+            const P d=p-stored.last();
+            if(P::dotProduct(d,d)<threshold*threshold)continue;
+            CHECK(len(d)*zoom<=12+1e-8);
+        }
+        stored<<p;
+    }
+    if(stored.size()<2||ideal.size()<2)return std::numeric_limits<double>::infinity();
+    CHECK(len(stored.first()-path.first()/zoom)<1e-7&&len(stored.last()-path.last()/zoom)<1e-7);
+    for(P &v:ideal){v/=zoom;CHECK(near(stored,v));}
+
+    // VectorLayer repeats the endpoints and draws four chords per stored segment.
+    double worst=0;
+    const int last=int(stored.size())-1;
+    for(int i=0;i<last;++i){
+        const P a=stored[std::max(0,i-1)],b=stored[i],c=stored[i+1],d=stored[std::min(last,i+2)];
+        for(int j=i?1:0;j<=4;++j){
+            const double t=j/4.;
+            const P p=(2*b+(c-a)*t+(2*a-5*b+4*c-d)*t*t+(3*b-a-3*c+d)*t*t*t)*.5;
+            double closest=std::numeric_limits<double>::infinity();
+            for(int k=1;k<ideal.size();++k){
+                const P v=ideal[k]-ideal[k-1],w=p-ideal[k-1];
+                const double u=std::clamp(P::dotProduct(v,w)/P::dotProduct(v,v),0.,1.);
+                closest=std::min(closest,len(w-v*u));
+            }
+            worst=std::max(worst,closest);
+        }
+    }
+    return worst;
+}
+void sharpness(){
+    // The fit-page case has a 1151 px viewport, 5% margins and a 1123 unit page.
+    for(double zoom:{.5,1151*.9/1123,1.,2.8}){
+        std::printf("Sharp %gx (document units):",zoom);
+        auto screen=[zoom](Path p){for(P &q:p)q*=zoom;return p;};
+        auto check=[&](const char *name,Kind kind,Result r,const Path &ideal,const Path &head=Path{}){
+            expect(r,kind);
+            if(!r)return;
+            Shapes::fitHead(r,zoom);
+            double worst=paintedError(r.outline,ideal,zoom);
+            if(!head.isEmpty())worst=std::max(worst,paintedError(r.head,head,zoom));
+            std::printf(" %s=%.6f",name,worst);
+            CHECK(worst<=.3);
+        };
+        const P from=P(200,300)*zoom,to=P(400,400)*zoom;
+        check("Rectangle",Kind::Rectangle,Shapes::draw(Kind::Rectangle,from,P(420,400)*zoom),
+              screen(rectangle({200,300},220,100)));
+        check("Triangle",Kind::Triangle,Shapes::draw(Kind::Triangle,from,to),
+              screen({{300,300},{400,400},{200,400},{300,300}}));
+        check("Diamond",Kind::Diamond,Shapes::draw(Kind::Diamond,from,to),
+              screen({{300,300},{400,350},{300,400},{200,350},{300,300}}));
+        for(int width:{200,24}){
+            const P tip=from+P(width*zoom,0);
+            const double arm=std::clamp(std::min(.18*width,28.)*zoom,10.,28.);
+            check(width==200?"Arrow":"ShortArrow",Kind::Arrow,Shapes::draw(Kind::Arrow,from,tip),
+                  {from,tip},{tip+polar(206)*arm,tip,tip+polar(154)*arm});
+        }
+        const Path elbow=screen({{0,0},{0,200},{200,200}});
+        const Path zigzag=screen({{0,0},{180,0},{0,200},{180,200}});
+        check("L",Kind::Curve,Shapes::recognise(trace(elbow,3,0)),elbow);
+        check("Z",Kind::Curve,Shapes::recognise(trace(zigzag,3,0)),zigzag);
+
+        // Compare with the fitted sides, independently checking the fitted vertices first.
+        const Path hex=screen(regular(6,0));
+        const auto polygon=Shapes::recognise(trace(hex,3,0));
+        const auto vertices=corners(polygon.outline);
+        CHECK(vertices.size()==6);
+        for(P p:hex)CHECK(near(vertices,p,3*zoom));
+        if(vertices.size()==6)check("Hexagon",Kind::Polygon,polygon,closed(vertices));
+        auto held=Shapes::recognise(screen(trace(rectangle({200,300},220,120))));
+        auto &path=held.outline;
+        const auto box=path.boundingRect();
+        CHECK(len(box.topLeft()-from)<5*zoom&&len(box.bottomRight()-P(420,420)*zoom)<5*zoom);
+        if(path.size()>8){
+            // An on-paper start chosen by Dashes::prepare can be inside an edge.
+            path.removeLast();
+            std::rotate(path.begin(),path.begin()+path.size()/8,path.end());
+            path<<path.first();
+        }
+        check("HoldRect",Kind::Rectangle,held,rectangle(box.topLeft(),box.width(),box.height()));
+        std::puts("");
+    }
+    // A dash cut across a corner keeps the same endpoints and travelled length.
+    for(double before:{1.6,3.2,4.,6.25,11.75}){
+        const Path dash{{-before,0},{0,0},{0,12-before}};
+        const auto points=Shapes::stroke(dash);
+        CHECK(points.first()==dash.first()&&points.last()==dash.last()&&near(points,{}));
+        double length=0;
+        for(int i=1;i<points.size();++i)length+=len(points[i]-points[i-1]);
+        CHECK(std::abs(length-12)<1e-8);
+    }
+}
+
 Path sine(int count,double wobble,double amplitude=48,double cycles=3){
     Path p;
     for(int i=0;i<count;++i){
@@ -613,7 +713,7 @@ void timing(){
     CHECK(times.back()<=5);
 }
 int main(){
-    reference();polygons();arcs();drawing();straightness();freehand();accuracy();
+    reference();polygons();arcs();drawing();sharpness();straightness();freehand();accuracy();
     tremblingLines();tremblingCurves();timing();
     std::printf("%d results checked, %d failures\n",results,failures);
     return failures!=0;

@@ -159,6 +159,7 @@ public:
             cells<<Cell{t.adjusted(0,0,x-w-3,0),{Drop::Left,layouts[i],id}}
                  <<Cell{t.adjusted(x+3,0,0,0),{Drop::Right,layouts[i],id+1}};
         }
+        if(auto *bar=win->findChild<DrawBar*>("PenDotShapeBar",Qt::FindDirectChildrenOnly))bar->yieldTo(this);
         show();raise();
     }
     void follow(QPoint p){

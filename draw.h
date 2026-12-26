@@ -12,13 +12,15 @@ class DrawBar final:public QWidget {
         {"rect",QStringLiteral("矩形"),Shapes::Kind::Rectangle},{"triangle",QStringLiteral("三角形"),Shapes::Kind::Triangle}
     };
     QWidget *toolbar,*separator;
+    QPointer<QWidget> drop;
     QButtonGroup choices;
     ToolType back=ToolType::Pen;
     bool compact=false,dark=false,queued=false,focusing=false;
     qreal ratio=0;
     static void describe(QAbstractButton *b,const QString &text){b->setToolTip(text);b->setAccessibleName(text);}
-    static QToolButton *button(QWidget *parent,const QString &name){
-        auto *b=new QToolButton(parent);
+    template<class T=QToolButton>
+    static T *button(QWidget *parent,const QString &name){
+        auto *b=new T(parent);
         b->setObjectName(name);b->setFocusPolicy(Qt::NoFocus);b->setCheckable(true);
         b->setCursor(Qt::PointingHandCursor);
         return b;
@@ -36,9 +38,10 @@ class DrawBar final:public QWidget {
         ratio=devicePixelRatioF();dark=c.dark();
         setStyleSheet(QStringLiteral(
             "#PenDotShapeBar{background:%1;border:1px solid %2;border-radius:8px;}"
-            "QToolButton{font:13px 'Microsoft YaHei UI';padding:0px;background:transparent;color:%3;border:1px solid transparent;border-radius:4px;}"
-            "QToolButton:hover{background:%4;}QToolButton:pressed{background:%5;}"
-            "QToolButton:checked{background:%6;border-color:%7;}"
+            "QAbstractButton{font:13px 'Microsoft YaHei UI';padding:0px;background:transparent;color:%3;border:1px solid transparent;border-radius:4px;}"
+            "QAbstractButton:hover{background:%4;}QAbstractButton:pressed{background:%5;}"
+            "QAbstractButton:checked{background:%6;border-color:%7;}"
+            "#PenDotHold{text-align:center;}"
             "#PenDotHold:!checked:!hover{color:%8;}#PenDotHold:checked:hover{background:%9;}")
             .arg(dark?"#2b2c2f":"#ffffff",c.line.name(),c.text.name(),dark?"#3a3c40":"#e6e8eb",dark?"#222427":"#d9dce1",
                  dark?"#1f2d42":"#e8f0fe",c.accent.name(),dark?"#9aa0a6":"#6e727a",dark?"#273954":"#dce8fc"));
@@ -64,7 +67,7 @@ class DrawBar final:public QWidget {
     }
 private slots:
     void place(){
-        if(!mode->isChecked())return;
+        if(!mode->isChecked() || (drop && drop->isVisible()))return;
         auto *paper=activePaper(window());
         if(!paper || !mode->isVisible()){hide();return;}
         if(ruler->isChecked() || !writing()){mode->setChecked(false);return;}
@@ -73,7 +76,8 @@ private slots:
         const int pad=qMin(8,(span-width)/2);
         const int left=paper->mapTo(window(),QPoint()).x();
         const int x=mode->mapTo(window(),QPoint(18,0)).x()-width/2;
-        const int y=toolbar->mapTo(window(),QPoint(0,toolbar->height())).y()+6;
+        const int accent=tabBars(window()).size()==2?3:0;
+        const int y=toolbar->mapTo(window(),QPoint(0,toolbar->height())).y()+accent+6;
         setGeometry(qBound(left+pad,x,left+span-width-pad),y,width,42);
         const int cell=qBound(1,(width-37)/7,32);
         for(int i=0;i<6;++i)choices.button(i)->setGeometry(7+i*(cell+2),5,cell,32);
@@ -112,7 +116,8 @@ public:
         }
         if(!choices.checkedButton())choices.button(3)->setChecked(true);
         separator=new QWidget(this);
-        hold=button(this,"PenDotHold");hold->setChecked(prefs.value("draw/hold",true).toBool());
+        // QPushButton centres the icon and label together, including when the label is hidden.
+        hold=button<QPushButton>(this,"PenDotHold");hold->setChecked(prefs.value("draw/hold",true).toBool());
         connect(&choices,&QButtonGroup::idClicked,this,[this](int i){
             QSettings(preferencesPath(),QSettings::IniFormat).setValue("draw/shape",QString::fromLatin1(items[i].id));
         });
@@ -130,6 +135,11 @@ public:
     }
     void attach(QWidget *v){
         connect(v,SIGNAL(straightLineModeChanged(bool)),this,SLOT(straight(bool)));
+    }
+    void yieldTo(QWidget *layer){
+        drop=layer;
+        layer->installEventFilter(this);  // Hide queues placement against the current pane.
+        hide();
     }
     bool focusPaper(QWidget *v){
         // Activating the other pane can restore its previous tool and straight-line setting.

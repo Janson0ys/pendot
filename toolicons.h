@@ -42,7 +42,7 @@ inline void set(QAbstractButton *button,const QString &name,bool dark,const QStr
     auto svg=source(name);
     if(dark)svg.replace("#000000","#FFFFFF");
     if(name=="hold" && !button->isChecked())svg.replace("stroke-width=",R"(stroke-opacity="0.5" stroke-width=)");
-    const int side=name=="shape"?20:18;
+    const int side=name=="shape"?24:18;
     const QSize size(side,side);
     const qreal dpr=button->devicePixelRatioF();
     QBuffer buffer(&svg);

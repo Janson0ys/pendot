@@ -87,6 +87,40 @@ inline Result box(Kind k,Point c,Point u,Point v){
 }
 } // namespace Detail
 
+// Keep the screen-space limits, but don't let a zoomed-out arrow extend
+// beyond the 28 document unit arms used at normal scale.
+inline void fitHead(Result &shape,double zoom){
+    auto &head=shape.head;
+    if(head.size()!=3||zoom>=1)return;
+    const double limit=std::max(10.,28*zoom),arm=Detail::len(head.first()-head[1]);
+    if(arm>limit)for(int i:{0,2})head[i]=head[1]+(head[i]-head[1])*(limit/arm);
+}
+
+// Sample a single solid stroke after choosing its start and cutting any dashes.
+// Catmull-Rom borrows a tangent from the next edge. Keep its first sample
+// close to the vertex, with some clearance above the pen's 1.5 px cutoff.
+inline QPolygonF stroke(const QPolygonF &path){
+    using namespace Detail;
+    if(path.size()<3)return path;
+    Path out{path.first()};
+    out.reserve(path.size()+8);
+    for(int i=1;i<path.size();++i){
+        const Point b=path[i];
+        if(i+1<path.size()&&turn(b-path[i-1],path[i+1]-b)<1e-7)continue;
+        if(i+1==path.size()&&out.size()==1)return path;  // no corners
+        const Point a=out.last();
+        const double d=len(b-a);
+        constexpr double minimum=1.55;
+        if(d>=3*minimum){
+            const Point step=(b-a)*std::min(1./3,1.8/d);
+            out<<a+step;
+            straight(out,b-step);
+        }else if(d>=2*minimum)out<<(a+b)/2;
+        out<<b;
+    }
+    return out;
+}
+
 inline Result draw(Kind kind,const QPointF &from,const QPointF &to){
     using namespace Detail;
     Point d=to-from;

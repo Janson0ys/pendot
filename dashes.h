@@ -3,8 +3,9 @@
 
 struct Brush {
     QColor color;
-    qreal width,dash,gap;
-    void fit(const Shapes::Result &shape){
+    qreal width,dash,gap,zoom;
+    void fit(Shapes::Result &shape){
+        Shapes::fitHead(shape,zoom);
         if(!dash)return;
         qreal length=0;
         for(int i=1;i<shape.outline.size();++i)length+=QLineF(shape.outline[i-1],shape.outline[i]).length();
@@ -125,20 +126,35 @@ class Dashes final:public QObject {
         ++lines;start=last=at;left=dash;drawing=down=true;
         return true;
     }
-    void walk(QEvent *e,const QPointF &to){
+    void shapeMoves(QEvent *e,const QPolygonF &path){
+        const auto points=Shapes::stroke(path);
+        for(int i=1;i<points.size() && down && pieces>=0;++i)send(e,QEvent::TabletMove,points[i]);
+    }
+    // Only generated shapes buffer a dash. Measure its ends on the original
+    // path before placing any extra samples, so neither end moves.
+    void walk(QEvent *e,const QPointF &to,QPolygonF *segment=nullptr){
         const QLineF way(last,to);const qreal length=way.length();qreal at=0;
         while(length-at>=left){
             at+=left;
             const QPointF p=way.pointAt(at/length);
             if(drawing){
-                if(down)send(e,QEvent::TabletMove,p);
+                if(down){
+                    if(segment){*segment<<p;shapeMoves(e,*segment);}
+                    else send(e,QEvent::TabletMove,p);
+                }
                 lift(e,p);
                 if(pressure>=0 && pieces<0)return;
-            }else lower(e,p);
+            }else{
+                lower(e,p);
+                if(segment)*segment=QPolygonF{p};
+            }
             drawing=!drawing;left=drawing?dash:gap;
         }
         left-=length-at;last=to;
-        if(down)send(e,QEvent::TabletMove,to);
+        if(down){
+            if(segment)*segment<<to;
+            else send(e,QEvent::TabletMove,to);
+        }
     }
     void ruled(QEvent *e,const QPointF &to){   // whole dashes, one at either end
         lift(e,start);   // a line without length is dropped, so the solid preview goes away
@@ -197,10 +213,18 @@ class Dashes final:public QObject {
         if(weights)pressure=weights->value(0,1);
         lower(e,last);
         if(!down){pieces=-1;return;}
-        for(int i=1;i<path.size() && pieces>=0;++i){
-            if(weights)pressure=weights->value(i,1);
-            if(dashed)walk(e,path[i]);
-            else if(down)send(e,QEvent::TabletMove,path[i]);
+        if(weights){  // replay the original hand, including its pressure samples
+            for(int i=1;i<path.size() && pieces>=0;++i){
+                pressure=weights->value(i,1);
+                if(dashed)walk(e,path[i]);
+                else if(down)send(e,QEvent::TabletMove,path[i]);
+            }
+        }else if(dashed){
+            QPolygonF segment{last};
+            for(int i=1;i<path.size() && pieces>=0;++i)walk(e,path[i],&segment);
+            if(down)shapeMoves(e,segment);
+        }else{
+            shapeMoves(e,path);
         }
         lift(e,path.last());
     }
@@ -267,7 +291,7 @@ public:
         scale();
         QColor color(Qt::black);
         const qreal w=thickness(&color);
-        return {color,w*zoom,dashed?(8+1.5*w)*zoom:0,dashed?(6+2*w)*zoom:0};
+        return {color,w*zoom,dashed?(8+1.5*w)*zoom:0,dashed?(6+2*w)*zoom:0,zoom};
     }
     void observe(bool on){checking=on;pieces=0;}
     bool holding(bool dashed)const{return checking && pieces>=0 && pieces<=100 && active==dashed && (!active || !straight);}
@@ -278,9 +302,10 @@ public:
             lift(e,last);   // a gap in a dashed line has already lifted the pen
             checking=false;
         }
-        if(!shape || !ready() || (replace && pieces<=0) || !prepare(shape,raw.points.first()))return;
+        if(!shape || !ready() || (replace && pieces<=0))return;
         const Brush original=pen;
         pen.fit(shape);
+        if(!prepare(shape,raw.points.first()))return;
         const int hand=lines;
         QScopedValueRollback<qreal> uniform(pressure,raw.median());
         if(replace && !removeHand(hand))return;

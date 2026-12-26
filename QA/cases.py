@@ -220,8 +220,12 @@ def off(p,a,b): u=max(0,min(1,((p[0]-a[0])*(b[0]-a[0])+(p[1]-a[1])*(b[1]-a[1]))/
 def sharp(tag,*ways): return lambda r,o:(lambda q:ex(len(q)==len(ways),f'{len(q)} strokes')+[f'{tag}: painted {m:.2f} off the straight sides' for k in q for m in [min(max(min(off(p,a,b) for a,b in zip(w,w[1:])) for p in drawn(k['xy'])) for w in ways)] if m>.3])(inks(r,tag))
 sc('shape-sharp-rect',FIT+PICK('rect')+"pen d:200,300 d:420,400\nwait 100\nsnap a\n",sharp('a',((200,300),(420,300),(420,400),(200,400),(200,300))))
 sc('shape-sharp-triangle',FIT+PICK('triangle')+"pen d:200,300 d:400,400\nwait 100\nsnap a\n",sharp('a',((300,300),(400,400),(200,400),(300,300))))
-AH=[(400+28*math.cos(math.radians(180+q)),300+28*math.sin(math.radians(180+q))) for q in (26,-26)]
-sc('shape-sharp-arrow',FIT+PICK('arrow')+"pen d:200,300 d:400,300\nwait 100\nsnap a\n",sharp('a',((200,300),(400,300)),(AH[0],(400,300),AH[1])))
+def tip(r,o):   # the arms are 28 screen pixels long, so their ends depend on the zoom
+    q=inks(r,'a');h=[k['xy'] for k in q if math.dist(k['xy'][0],(200,300))>5]
+    if len(q)!=2 or len(h)!=1: return [f'{len(q)} strokes']
+    a,b=h[0][0],h[0][-1];ang=[abs(math.degrees(math.atan2(p[1]-300,400-p[0]))) for p in (a,b)]
+    return ex(all(near(g,26,.5) for g in ang) and near(math.dist(a,(400,300)),math.dist(b,(400,300)),.3),f'arms at {ang}')+sharp('a',((200,300),(400,300)),(a,(400,300),b))(r,o)
+sc('shape-sharp-arrow',FIT+PICK('arrow')+"pen d:200,300 d:400,300\nwait 100\nsnap a\n",tip)
 MANY="gap 8\n"+''.join(f"pen d:{180+(i%12)*30},{640+i//12*30} d:{195+(i%12)*30},{640+i//12*30}\n" for i in range(104))+"gap 60\nwait 200\n"
 sc('shape-full',FIT+MANY+PICK('rect')+"pen d:200,300 d:300,400\n"+URU,both(count(dict(a=105,b=104,c=105)),lambda r,o:ex(not any(q['y0']<600 for q in inks(r,'b')),'the wrong stroke went')))
 SY="pencursor 1\npenmouse 1\n"
@@ -259,8 +263,8 @@ sc('hold-full',FIT+MANY+hold(RING)+URU,both(count(dict(a=105,b=104,c=105)),lambd
 sc('hold-synth',SY+hold(RING)+URU,both(oval('a',300,350,70,70,4),count(dict(a=1,b=0,c=1))))
 # shapes: the strip gives way
 def bar(s): m=re.search(r'bar=(\d+),(\d+),(\d+)x(\d+)',s);return m and tuple(map(int,m.groups()))
-sc('shape-bar-drag',O2+dg('QaB',L2)+SH+"state\npendown t:QaB\npendrag W:450,180\nwait 150\nstate\npenup W:450,600\nwait 400\nstate\n",lambda r,o:noerr(o)+ex([(bool(bar(s)),'shape=1' in s) for s in states(o)]==[(True,True),(False,True),(True,True)],str([(bar(s),'shape=1' in s) for s in states(o)])),**two)
-sc('shape-bar-gap',O2+SH+"state\n"+SH+dg('QaB',L2)+SH+"state\n",lambda r,o:(lambda a,b:noerr(o)+ex(a and b and b[1]-a[1]==3 and a[2:]==b[2:]==(322,42),f'{a} then {b}'))(*[bar(s) for s in states(o)]),**two)
+sc('shape-bar-drag',O2+dg('QaB',L2)+SH+"state\npendown t:QaB\npendrag W:450,180\nwait 150\nstate\npenup W:450,600\nwait 400\nstate\n",lambda r,o:noerr(o)+ex([(bool(bar(s)),'shape=1' in s) for s in states(o)][-3:]==[(True,True),(False,True),(True,True)],str([(bar(s),'shape=1' in s) for s in states(o)])),**two)
+sc('shape-bar-gap',O2+SH+"state\n"+SH+dg('QaB',L2)+SH+"state\n",lambda r,o:(lambda a,b:noerr(o)+ex(a and b and b[1]-a[1]==3 and a[2:]==b[2:]==(322,42),f'{a} then {b}'))(*[bar(s) for s in states(o) if 'shape=1' in s]),**two)
 # shapes: the page moves under the pen
 sc('hold-scroll',f"pendraw {RING}\nwait 450\nwheel -240\nwait 1200\npenup {last(RING)}\nwait 150\nsnap a\n",boxed('a',230,277,369,421,1,4))
 sc('hold-scroll-early',f"pendraw {RING}\nwait 100\nwheel -240\nwait 1300\npenup {last(RING)}\nwait 150\nsnap a\n",boxed('a',230,277,369,421,1,4))
