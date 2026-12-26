@@ -1,6 +1,31 @@
 #pragma once
 #include <functional>
 
+struct Brush {
+    QColor color;
+    qreal width,dash,gap;
+    void fit(const Shapes::Result &shape){
+        if(!dash)return;
+        qreal length=0;
+        for(int i=1;i<shape.outline.size();++i)length+=QLineF(shape.outline[i-1],shape.outline[i]).length();
+        // Keep even the last partial dash and a solid arrowhead in the native history.
+        const qreal scale=qMax(1.,length/((shape.head.isEmpty()?99.9:98.9)*(dash+gap)));
+        dash*=scale;gap*=scale;
+    }
+};
+
+struct InkSamples {
+    QPolygonF points;
+    QList<qreal> weights;
+    qreal median()const{
+        if(weights.isEmpty())return 1;
+        auto sorted=weights;
+        auto mid=sorted.begin()+sorted.size()/2;
+        std::nth_element(sorted.begin(),mid,sorted.end());
+        return sorted.size()%2?*mid:(*mid+*std::max_element(sorted.begin(),mid))*.5;
+    }
+};
+
 // Dashed ink. SpeedyNote only stores solid strokes, so the pen is lifted and lowered
 // along the way. Each dash is a stroke of its own; undo and redo take the whole line.
 class Dashes final:public QObject {
@@ -15,6 +40,14 @@ class Dashes final:public QObject {
     bool active=false,down=false,drawing=false,straight=false;
     qreal zoom=0,left=0,dash=0,gap=0;
     QPointF start,last;
+    enum Receipt { Idle,UndoEnabled,RedoCleared,Strokes,Modified,Complete,Invalid };
+    int receipt=Idle,pieces=0;
+    bool checking=false;
+    qreal pressure=-1;
+
+    void confirm(Receipt phase){
+        if(receipt!=Idle)receipt=receipt==phase && phase!=Invalid?receipt+1:Invalid;
+    }
 
     void forget(){done.clear();undone.clear();}
     void settle(){   // nobody pressed undo or redo: it was a new entry
@@ -36,7 +69,7 @@ class Dashes final:public QObject {
         auto *p=static_cast<QSinglePointEvent*>(like);
         if(like->type()==QEvent::TabletPress||like->type()==QEvent::TabletMove||like->type()==QEvent::TabletRelease){
             auto *t=static_cast<QTabletEvent*>(like);
-            QTabletEvent ev(tabletType,t->pointingDevice(),at,v->mapToGlobal(at),t->pressure(),t->xTilt(),t->yTilt(),
+            QTabletEvent ev(tabletType,t->pointingDevice(),at,v->mapToGlobal(at),pressure<0?t->pressure():pressure,t->xTilt(),t->yTilt(),
                             t->tangentialPressure(),t->rotation(),t->z(),t->modifiers(),button,held);
             QApplication::sendEvent(v,&ev);
         }else{
@@ -51,24 +84,39 @@ class Dashes final:public QObject {
         return v->cursor().shape()!=Qt::OpenHandCursor;
     }
     void lower(QEvent *e,const QPointF &at){
-        if(!down && onPaper(at)){send(e,QEvent::TabletPress,at);down=true;}
+        if(!down && (pressure<0?onPaper(at):inside(at))){send(e,QEvent::TabletPress,at);down=true;}
     }
     void lift(QEvent *e,const QPointF &at){
         if(!down)return;
+        if(checking){settle();receipt=UndoEnabled;}
         QScopedValueRollback<int> mark(current,lines);
         send(e,QEvent::TabletRelease,at);down=false;
+        if(checking){
+            // Only the synchronous push from this release counts. A page turn also emits both availability signals.
+            if(receipt!=Complete || news!=0 || !newsInk || newsLine!=lines || !canUndo)pieces=-1;
+            else if(pieces>=0)++pieces;
+            receipt=Idle;settle();
+        }
     }
-    qreal thickness(){
+    qreal thickness(QColor *color=nullptr){
+        qreal width=2;
         if(auto *bar=part(v->window(),tool==ToolType::Marker?"MarkerSubToolbar":"PenSubToolbar"))
-            for(auto *b:bar->findChildren<QWidget*>())
-                if(b->inherits("ThicknessPresetButton") && b->property("selected").toBool())return b->property("thickness").toReal();
-        return 2;
+            for(auto *b:bar->findChildren<QWidget*>()){
+                if(b->inherits("ThicknessPresetButton") && b->property("selected").toBool()){
+                    width=b->property("thickness").toReal();if(!color)return width;
+                }
+                if(color && b->inherits("ColorPresetButton") && b->property("selected").toBool())*color=b->property("color").value<QColor>();
+            }
+        return width;
+    }
+    void scale(){
+        if(zoom<=0 && pixel)if(const qreal u=pixel();u>0)zoom=1/u;
+        if(zoom<=0)zoom=1;
     }
     bool begin(const QPointF &at){
         auto *b=v->window()->findChild<QCheckBox*>("PenDotDash");
         if(!b || !b->isChecked() || (tool!=ToolType::Pen && tool!=ToolType::Marker) || !onPaper(at))return false;
-        if(zoom<=0 && pixel)if(const qreal u=pixel();u>0)zoom=1/u;
-        if(zoom<=0)zoom=1;
+        scale();
         const qreal w=thickness();
         dash=(8+1.5*w)*zoom;gap=(6+2*w)*zoom;   // round ends take one width off the gap
         straight=false;
@@ -85,6 +133,7 @@ class Dashes final:public QObject {
             if(drawing){
                 if(down)send(e,QEvent::TabletMove,p);
                 lift(e,p);
+                if(pressure>=0 && pieces<0)return;
             }else lower(e,p);
             drawing=!drawing;left=drawing?dash:gap;
         }
@@ -103,18 +152,90 @@ class Dashes final:public QObject {
             lift(e,way.pointAt(qMin(1.,a+dash*unit)));
         }
     }
+    bool step(bool undo,int line){
+        auto &from=undo?done:undone,&to=undo?undone:done;
+        if(from.isEmpty() || from.last().line!=line || !from.last().ink || !ready())return false;
+        const auto n=from.size(),m=to.size();
+        const int page=from.last().page;
+        QScopedValueRollback<bool> lock(repeating,true);
+        return runAction(v->window(),undo?"edit.undo":"edit.redo") && from.size()==n-1 && to.size()==m+1 &&
+               to.last().line==line && to.last().ink && to.last().page==page;
+    }
+    void restore(int line){
+        while(!undone.isEmpty() && undone.last().line==line && step(false,line)){}
+    }
+    bool removeHand(int line){
+        settle();
+        if(pieces<=0 || pieces>done.size() || !canUndo || !undone.isEmpty())return false;
+        for(int i=0;i<pieces;++i)if(done[done.size()-1-i].line!=line || !done[done.size()-1-i].ink)return false;
+        for(int i=0;i<pieces;++i)if(!step(true,line)){restore(line);return false;}
+        return true;
+    }
+    bool prepare(Shapes::Result &shape,QPointF origin){
+        auto &path=shape.outline;
+        if(path.size()<2)return false;
+        if(shape.closed){
+            path.removeLast();
+            auto nearest=std::min_element(path.begin(),path.end(),[origin](QPointF a,QPointF b){
+                return (a-origin).manhattanLength()<(b-origin).manhattanLength();
+            });
+            std::rotate(path.begin(),nearest,path.end());
+            auto first=std::find_if(path.begin(),path.end(),[this](QPointF p){return inside(p);});
+            if(first==path.end())return false;
+            std::rotate(path.begin(),first,path.end());path<<path.first();
+        }else if(!inside(path.first()))return false;
+        auto &head=shape.head;
+        if(!head.isEmpty() && !inside(head.first())){
+            if(inside(head.last()))std::reverse(head.begin(),head.end());
+            else if(inside(head[1]))head.prepend(head[1]);
+            else return false;
+        }
+        return true;
+    }
+    void trace(QEvent *e,const QPolygonF &path,bool dashed,const QList<qreal> *weights=nullptr){
+        last=path.first();left=dash;drawing=true;
+        if(weights)pressure=weights->value(0,1);
+        lower(e,last);
+        if(!down){pieces=-1;return;}
+        for(int i=1;i<path.size() && pieces>=0;++i){
+            if(weights)pressure=weights->value(i,1);
+            if(dashed)walk(e,path[i]);
+            else if(down)send(e,QEvent::TabletMove,path[i]);
+        }
+        lift(e,path.last());
+    }
+    void recover(QEvent *e,int hand,const InkSamples &raw,Brush original){
+        if(!undone.isEmpty() && undone.last().line==hand){restore(hand);return;}
+        // The first successful replacement dash cleared native redo. Only back out
+        // our new group, then replay the original samples with their own pressures.
+        while(!done.isEmpty() && done.last().line==lines && step(true,lines)){}
+        if(!ready())return;
+        ++lines;pieces=0;dash=original.dash;gap=original.gap;
+        trace(e,raw.points,dash>0,&raw.weights);
+    }
 private slots:
-    void onZoom(qreal z){zoom=z;}
-    void onPage(int){turned=true;ask();}   // a page turn repeats both history signals
-    void onUndo(bool can){canUndo=can;ask();}
+    void onZoom(qreal z){
+        if(checking && zoom>0 && zoom!=z)pieces=-1;
+        zoom=z;
+    }
+    void onPage(int){
+        // Synthetic dash presses may cross pages. A separate page change can also drop history.
+        if(checking && pieces>0 && !synthetic)pieces=-1;
+        confirm(Invalid);turned=true;ask();
+    }
+    void onUndo(bool can){confirm(can?UndoEnabled:Invalid);canUndo=can;ask();}
     void onRedo(bool can){
+        confirm(can?Invalid:RedoCleared);
         settle();
         if(!can && !canUndo){forget();return;}
         news=can;newsLine=current;newsPage=-1;newsInk=real=false;doubtful=std::exchange(turned,false);ask();
     }
-    void onModified(){real=true;}
+    void onModified(){
+        if(checking && receipt==Idle)pieces=-1;
+        confirm(Modified);real=true;
+    }
     void onPageModified(int page){if(news>=0 && newsPage<0)newsPage=page;}
-    void onStrokes(){newsInk=real=true;}
+    void onStrokes(){confirm(Strokes);newsInk=real=true;}
 public:
     ToolType tool=ToolType::Pen;
     std::function<qreal()> pixel;   // document units per pixel
@@ -129,8 +250,51 @@ public:
         v->installEventFilter(this);
     }
     static bool own(){return synthetic;}
+    bool ready()const{
+        auto *win=v->window();
+        return v->isVisible() && win->isActiveWindow() && activePaper(win)==v && !editable() &&
+               !QApplication::activeModalWidget() && !QApplication::activePopupWidget();
+    }
+    bool inside(QPointF at,bool exact=true){
+        if(v->childAt(at.toPoint()) || !onPaper(at))return false;
+        if(!exact)return true;
+        // The hand cursor starts six logical pixels outside the actual sheet.
+        for(const QPointF d:{QPointF(6,0),QPointF(-6,0),QPointF(0,6),QPointF(0,-6)})
+            if(!onPaper(at+d)){onPaper(at);return false;}
+        return true;
+    }
+    Brush brush(bool dashed){
+        scale();
+        QColor color(Qt::black);
+        const qreal w=thickness(&color);
+        return {color,w*zoom,dashed?(8+1.5*w)*zoom:0,dashed?(6+2*w)*zoom:0};
+    }
+    void observe(bool on){checking=on;pieces=0;}
+    bool holding(bool dashed)const{return checking && pieces>=0 && pieces<=100 && active==dashed && (!active || !straight);}
+    void put(QEvent *e,Shapes::Result shape,const InkSamples &raw,Brush pen,bool replace){
+        if(replace){
+            if(!active){++lines;down=true;last=raw.points.last();}
+            active=false;
+            lift(e,last);   // a gap in a dashed line has already lifted the pen
+            checking=false;
+        }
+        if(!shape || !ready() || (replace && pieces<=0) || !prepare(shape,raw.points.first()))return;
+        const Brush original=pen;
+        pen.fit(shape);
+        const int hand=lines;
+        QScopedValueRollback<qreal> uniform(pressure,raw.median());
+        if(replace && !removeHand(hand))return;
+        ++lines;down=false;dash=pen.dash;gap=pen.gap;
+        observe(true);
+        trace(e,shape.outline,dash>0);
+        if(pieces>0 && !shape.head.isEmpty())trace(e,shape.head,false);
+        checking=false;
+        if(replace && pieces<=0)recover(e,hand,raw,original);
+    }
     void after(bool undo){   // SpeedyNote has just undone or redone one entry
         if(news<0)return;
+        if(doubtful && !real){news=-1;return;}
+        if(checking)pieces=-1;
         if(undo && !news){settle();return;}
         auto &from=undo?done:undone,&to=undo?undone:done;
         const Step seen{0,newsPage,newsInk};news=-1;

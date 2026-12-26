@@ -55,6 +55,13 @@ static QWidget* activePaper(QWidget *w) {
 static bool allowed(QWidget *win,const char *id) {
     auto *a=action(win,id);return a && a->isEnabled();
 }
+static bool paneReady(QWidget *v){   // actions run in the active pane
+    auto *win=v->window(),*other=activePaper(win);
+    if(other==v)return true;
+    if(!other)return false;
+    runAction(win,v->mapToGlobal(QPoint()).x()<other->mapToGlobal(QPoint()).x()?"view.focus_left_pane":"view.focus_right_pane");
+    return activePaper(win)==v;
+}
 #include "dashes.h"
 
 class Switches final:public QObject {   // SpeedyNote does not count these when it measures its toolbar
@@ -63,15 +70,30 @@ class Switches final:public QObject {   // SpeedyNote does not count these when 
     QList<One> all;   // the first keeps its place longest
     void fit(){
         auto *row=bar->layout();
-        const auto edge=row->contentsMargins();
-        int used=edge.left()+edge.right();
+        const int gap=row->spacing();
+        int used=-gap,native=-gap,full=-gap;
         auto own=[this](QWidget *w){for(const auto &o:all)if(o.mine==w)return true;return false;};
-        for(int i=0;i<row->count();++i)
-            if(auto *w=row->itemAt(i)->widget();w && !w->isHidden() && !own(w))used+=row->itemAt(i)->sizeHint().width()+row->spacing();
+        auto width=[](QWidget *w){return qBound(w->minimumWidth(),w->sizeHint().width(),w->maximumWidth());};
+        for(int i=0;i<row->count();++i){
+            auto *w=row->itemAt(i)->widget();
+            if(!w || own(w))continue;
+            if(!w->isHidden())used+=width(w)+gap;
+            if(i==0 || i==row->count()-1)continue;   // the two pagers
+            native+=w->sizeHint().width()+gap;
+            full+=width(w)+gap;
+        }
+        // Toolbar::naturalContentWidth counts neither our buttons nor the fixed-width gaps.
+        // When even Shape would be squeezed out, let the host page its own groups.
+        const bool page=all.size()==3 && full+8+width(all.first().mine)+gap>bar->width();
+        const int margin=page?qMax(4,(bar->width()-native)/2+1):4;
+        if(row->contentsMargins().left()!=margin)row->setContentsMargins(margin,4,margin,4);
+        used+=2*margin;
+        bool room=true;
         for(const auto &o:all){
-            const int more=o.mine->sizeHint().width()+row->spacing();
-            const bool show=!o.neighbour->isHidden() && used+more<=bar->width();
+            const int more=width(o.mine)+gap;
+            const bool show=room && !o.neighbour->isHidden() && used+more<=bar->width();
             if(show)used+=more;
+            else room=false;
             if(show==o.mine->isHidden())o.mine->setVisible(show);
         }
     }
@@ -83,12 +105,15 @@ public:
         return false;
     }
 };
+#include "draw.h"
+
 static QCheckBox* addSwitch(QWidget *bar,const char *name,const QString &after,const QString &on,const QString &off) {
     auto *row=qobject_cast<QHBoxLayout*>(bar->layout());if(!row)return nullptr;
     for(auto *b:bar->findChildren<QAbstractButton*>()){
         if(!b->toolTip().endsWith(after)||row->indexOf(b)<0)continue;
         auto *button=new QCheckBox(off,bar);
         button->setObjectName(name);
+        button->setFixedHeight(30);
         button->setFocusPolicy(Qt::NoFocus);
         button->setCursor(Qt::PointingHandCursor);
         QObject::connect(button,&QCheckBox::toggled,button,[button,on,off](bool set){button->setText(set?on:off);});
@@ -116,10 +141,15 @@ static void installSwitch(QWidget *win) {
     if(!action(win,"edit.undo")||!action(win,"edit.redo"))return;
     auto *dashed=addSwitch(bar,"PenDotDash","(/)",QStringLiteral("虚线"),QStringLiteral("实线"));
     if(!dashed)return;
-    dashed->setToolTip(QStringLiteral("点一下切换实线和虚线。钢笔、荧光笔和直线都有效。"));
+    dashed->setToolTip(QStringLiteral("点一下切换实线和虚线。钢笔、荧光笔、直线和图形都有效。"));
     dashed->setAccessibleName(QStringLiteral("虚线"));
     QObject::connect(dashed,&QCheckBox::toggled,dashed,[win](bool on){toast(win,on?QStringLiteral("虚线"):QStringLiteral("实线"));});
     new UndoLines(win,bar);
+    for(auto *b:bar->findChildren<QAbstractButton*>())
+        if(b->inherits("ToggleButton") && b->toolTip().endsWith("(/)") && bar->layout()->indexOf(b)>=0){
+            new DrawBar(win,bar,b,dashed);
+            break;
+        }
     Theme::refresh(bar);
 }
 
@@ -130,6 +160,7 @@ class Selection final:public QObject {
     Q_OBJECT
     QWidget *v;
     Dashes *dashes;
+    Draw draw;
     ToolType tool=ToolType::Pen,back=ToolType::Pen;
     bool ink=false, unified=false, internal=false,tracking=false,down=false,consumeUp=false;
     bool receiving=false,modified=false,clipboardOK=false, otherClick=false;
@@ -193,13 +224,6 @@ class Selection final:public QObject {
         besidePage(p);
         return true;
     }
-    bool paneReady(){   // actions run in the active pane
-        if(activePaper(win())==v)return true;
-        auto *other=activePaper(win());
-        if(!other)return false;
-        fire(v->mapToGlobal(QPoint()).x()<other->mapToGlobal(QPoint()).x()?"view.focus_left_pane":"view.focus_right_pane");
-        return activePaper(win())==v;
-    }
     void tap(const QPointF &p){
         mouse(p,QEvent::MouseButtonPress);mouse(p,QEvent::MouseButtonRelease);
     }
@@ -255,7 +279,7 @@ class Selection final:public QObject {
         if(stored==Stored::Empty || !win()->isActiveWindow()||!v->isVisible()||!v->rect().contains(p)||v->childAt(p))return false;
         QScopedValueRollback<bool> lock(internal,true);
         v->setFocus(Qt::OtherFocusReason);
-        if(!paneReady())return false;
+        if(!paneReady(v))return false;
         modified=false;
         if(stored==Stored::Image){
             // Non-image subtype forces the native object clipboard instead of a stale system screenshot.
@@ -339,6 +363,7 @@ private slots:
         const bool wasSelect=selecting();
         if(next==ToolType::Pen || next==ToolType::Marker)back=next;
         tool=dashes->tool=next;v->setProperty("pdTool",int(tool));
+        draw.toolChanged(next);
         if(tool!=ToolType::Lasso){ink=false;tracking=false;}
         if(tool==ToolType::Lasso)unifiedMode(true);
         if(!selecting()){
@@ -355,7 +380,7 @@ private slots:
     void onPan(QPointF pt){pan=pt;gotPan=true;}
     void onModified(){modified=true;}
 public:
-    explicit Selection(QWidget *paper):QObject(paper),v(paper),dashes(new Dashes(paper)) {   // its filter runs after this one
+    explicit Selection(QWidget *paper):QObject(paper),v(paper),dashes(new Dashes(paper)),draw(v,dashes) {   // its filter runs after this one
         setObjectName("PenDotSelection");
         connect(v,SIGNAL(toolChanged(ToolType)),this,SLOT(onTool(ToolType)));
         connect(v,SIGNAL(lassoSelectionChanged(bool)),this,SLOT(onInk(bool)));
@@ -396,7 +421,7 @@ public:
                 if(auto *l=win()->findChild<QLabel*>("PenDotMessage",Qt::FindDirectChildrenOnly))l->hide();
             }
         }
-        if(type==QEvent::TabletPress||type==QEvent::MouseButtonPress)
+        if(type==QEvent::TabletPress||type==QEvent::MouseButtonPress||type==QEvent::MouseButtonDblClick)
             touching=static_cast<QSinglePointEvent*>(e)->button()==Qt::LeftButton;
         else if(type==QEvent::TabletRelease||type==QEvent::MouseButtonRelease||
                 (type==QEvent::TabletMove && static_cast<QTabletEvent*>(e)->buttons()==Qt::NoButton)){
@@ -413,6 +438,7 @@ public:
                 waiting->receiving=false;waiting=this;receiving=true;
             }
         }
+        if(!receiving && !consumeUp && draw.filter(e))return true;
         if(!selecting() && !receiving && !consumeUp)return false;
         if(type==QEvent::KeyPress && static_cast<QKeyEvent*>(e)->key()==Qt::Key_Escape && receiving){
             receiving=false;toast(win(),QStringLiteral("已取消点放"));e->accept();return true;

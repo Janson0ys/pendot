@@ -11,6 +11,7 @@
 #include <QWidget>
 #include <QMouseEvent>
 #include <QTabletEvent>
+#include "shapes.h"   // before the Windows 'far' macro
 #include <windows.h>
 
 // Same signal parameter as source/core/ToolType.h in the target build.
@@ -430,7 +431,7 @@ public:
     Watcher() { QCoreApplication::instance()->installEventFilter(this); }
     bool eventFilter(QObject *obj,QEvent *e) override {
         Theme::watch(obj,e);
-        if (TabDrag::filter(e)||handleSideKey(obj,e)||board.handle(obj,e))return true;
+        if (TabDrag::filter(e)||DrawBar::escape(obj,e)||handleSideKey(obj,e)||board.handle(obj,e))return true;
         if(e->type()==QEvent::Show && obj->isWidgetType() && obj->inherits("MainWindow")) {
             auto *w=static_cast<QWidget*>(obj);
             if(!w->findChild<QObject*>("PenDotWindowMemory",Qt::FindDirectChildrenOnly))new WindowMemory(w);

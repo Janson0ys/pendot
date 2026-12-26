@@ -1,5 +1,10 @@
 #pragma once
 #include "icon.h"
+#include <QSplitter>
+#include <QTabBar>
+
+static QList<QTabBar*> tabBars(QWidget *);
+static QSplitter *paperSplitter(QWidget *);
 
 // Colours only. SpeedyNote tints its top bar and tabs with the Windows accent colour; here they
 // turn grey and one blue is left for what is active. See DESIGN.md.
@@ -17,6 +22,32 @@ struct Look {
 
 class Theme {
     static void style(QWidget *w,const QString &sheet){if(w->styleSheet()!=sheet)w->setStyleSheet(sheet);}
+    static void panes(QWidget *top,const Look &c){
+        auto *split=paperSplitter(top);
+        const auto bars=tabBars(top);
+        const auto mark=QStringLiteral("/* PenDot */");
+        for(int i=0;i<bars.size();++i){
+            bool secondary=false;
+            if(split && split->count()>=2 && bars.size()==2){
+                auto *stack=split->widget(i?split->count()-1:0);
+                QString s=stack->styleSheet();
+                // Both panes need the same inset. The transparent line also identifies the inactive pane.
+                secondary=s.contains("solid transparent");
+                static const QRegularExpression line("border-top: [23]px solid (#[0-9a-fA-F]{6}|palette\\(highlight\\)|transparent)");
+                style(stack,s.replace(line,"border-top: 3px solid "+(secondary?QStringLiteral("transparent"):c.accent.name())));
+            }
+            auto *w=bars[i];
+            const QString native=w->styleSheet().section(mark,0,0);
+            if(native.isEmpty())continue;
+            const QColor bg=secondary?(c.dark()?QColor(0x222326):c.hover):QGuiApplication::palette().color(QPalette::Window);
+            style(w,native+mark+QStringLiteral(
+                "QTabBar,QTabBar QToolButton{background-color:%1;}"
+                "QTabBar::tab{background-color:%1;color:%2;}"
+                "QTabBar::tab:selected{background-color:%3;color:%4;}"
+                "QTabBar::tab:hover:!selected,QTabBar QToolButton:hover{background-color:%5;}")
+                .arg(c.bar.name(),c.quiet.name(),bg.name(),(secondary?c.quiet:c.text).name(),c.hover.name()));
+        }
+    }
     static void apply(QWidget *w){
         const auto top=w->window();
         if(w->inherits("Launcher")){
@@ -29,27 +60,21 @@ class Theme {
         if(w->inherits("NavigationBar")){
             auto p=w->palette();
             if(p.color(QPalette::Window)!=c.bar){p.setColor(QPalette::Window,c.bar);w->setPalette(p);}
-        }else if(w->inherits("TabBar")){
-            const auto mark=QStringLiteral("/* PenDot */");
-            const QString native=w->styleSheet().section(mark,0,0);
-            if(native.isEmpty())return;
-            style(w,native+mark+QStringLiteral(
-                "QTabBar,QTabBar QToolButton{background-color:%1;}"
-                "QTabBar::tab{background-color:%1;color:%2;}"
-                "QTabBar::tab:selected{background-color:%3;color:%4;}"
-                "QTabBar::tab:hover:!selected,QTabBar QToolButton:hover{background-color:%5;}")
-                .arg(c.bar.name(),c.quiet.name(),QGuiApplication::palette().color(QPalette::Window).name(),c.text.name(),c.hover.name()));
+        }else if(w->inherits("TabBar") || (w->inherits("QStackedWidget") && qobject_cast<QSplitter*>(w->parentWidget()))){
+            panes(top,c);
         }else if(w->inherits("Toolbar")){
+            const auto hover=c.dark()?"#3a3c40":"#e6e8eb",selected=c.dark()?"#000000":"#ffffff";
             for(const char *name:{"PenDotInclude","PenDotDash"})
                 if(auto *b=w->findChild<QCheckBox*>(name))style(b,QStringLiteral(
-                    "QCheckBox{font:14px 'Microsoft YaHei UI';spacing:0px;padding:4px 8px;color:%1;border:1px solid %2;border-radius:6px;}"
-                    "QCheckBox:checked{background:%3;}QCheckBox:hover:!checked{background:%4;}"
+                    "QCheckBox{font:13px 'Microsoft YaHei UI';spacing:0px;padding:0px 10px;background:transparent;color:%1;border:1px solid %2;border-radius:6px;}"
+                    "QCheckBox:checked{background:%3;color:%4;border-color:%5;}QCheckBox:hover:!checked{background:%6;}"
                     "QCheckBox::indicator{width:0px;height:0px;border:none;image:none;background:transparent;}")
-                    .arg(c.text.name(),c.line.name(),c.dark()?"#000000":"#ffffff",c.dark()?"#33363b":"#e6e7ea"));
-        }else if(w->inherits("QStackedWidget")){   // the line above the active half
-            static const QRegularExpression solid("(border-top: 2px solid )(#[0-9a-f]{6}|palette\\(highlight\\))");
-            QString s=w->styleSheet();
-            if(s.contains(solid))style(w,s.replace(solid,"\\1"+c.accent.name()));
+                    .arg(c.quiet.name(),c.line.name(),selected,c.text.name(),c.accent.name(),hover));
+            if(auto *b=w->findChild<QAbstractButton*>("PenDotShape"))style(b,QStringLiteral(
+                "#PenDotShape{font:13px 'Microsoft YaHei UI';padding:0px;background:transparent;color:%1;border:1px solid transparent;border-radius:6px;}"
+                "#PenDotShape:hover{background:%2;}#PenDotShape:pressed{background:%3;}"
+                "#PenDotShape:checked{background:%4;border-color:%5;}#PenDotShape:checked:hover{background:%6;}")
+                .arg(c.text.name(),hover,c.dark()?"#222427":"#d9dce1",selected,c.accent.name(),c.dark()?"#14171c":"#f7f9fc"));
         }
     }
 public:

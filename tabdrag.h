@@ -99,7 +99,8 @@ private:
     QRect paper,panel;
     QList<Cell> cells;
     int strip,own;
-    bool alone,dark;   // alone: the only note on its side
+    bool alone;   // the only note on its side
+    Look look;
     double ratio;
     QPoint at;
     QRect chip()const{
@@ -141,7 +142,7 @@ public:
     DropLayer(QWidget *win,const NotePanes &panes,QWidget *note,int stripTop):QWidget(win),
         name(panes.name(note)),other(panes.name(panes.partner(note))),paper(panes.area()),strip(stripTop),
         own(panes.two()?panes.side(note):-1),alone(panes.stack(note)->count()==1),
-        dark(win->palette().color(QPalette::Window).lightness()<128),ratio(panes.ratio()){
+        look(Look::of(win)),ratio(panes.ratio()){
         setObjectName("PenDotDrop");
         setAttribute(Qt::WA_TransparentForMouseEvents);
         QFont f("Microsoft YaHei UI");f.setPixelSize(14);setFont(f);
@@ -168,30 +169,37 @@ public:
     }
 protected:
     void paintEvent(QPaintEvent*)override{
-        const QColor blue(26,115,232);
+        const QColor blue(26,115,232),bg=look.dark()?QColor(0x2b2c2f):QColor(Qt::white);
         QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
-        QFont big=font();big.setPixelSize(20);big.setBold(true);
-        auto write=[&](const QRect &r,const QString &s,const QColor &c){
-            p.setFont(big);p.setPen(c);
-            p.drawText(r.adjusted(16,0,-16,0),Qt::AlignCenter,QFontMetrics(big).elidedText(s,Qt::ElideMiddle,r.width()-32));
+        QFont big=font();big.setPixelSize(20);big.setWeight(QFont::DemiBold);
+        const QFontMetrics fm(big);
+        auto write=[&](const QRect &r,const QString &s,bool target){
+            const QString text=fm.elidedText(s,Qt::ElideMiddle,qMax(0,r.width()-34));
+            if(text.isEmpty())return;
+            QRect label(0,0,fm.horizontalAdvance(text)+34,fm.height()+14);
+            label.moveCenter(r.center());
+            p.setPen(QPen(target?look.accent:look.line,1));p.setBrush(bg);
+            p.drawRoundedRect(QRectF(label).adjusted(.5,.5,-.5,-.5),8,8);
+            p.setFont(big);p.setPen(target?look.accent:look.quiet);
+            p.drawText(label,Qt::AlignCenter,text);
         };
         if(hot.where!=Drop::None){
             const double share=hot.ratio;
             const QRect r=half(hot.where,share).adjusted(5,5,-5,-5);
             p.setPen(QPen(blue,3));p.setBrush(QColor(26,115,232,50));p.drawRoundedRect(r,10,10);
-            write(r,name,QColor(23,78,166));
+            write(r,name,true);
             if(hot.where!=Drop::Whole){
                 const QRect o=half(hot.where==Drop::Left?Drop::Right:Drop::Left,share).adjusted(5,5,-5,-5);
                 p.setPen(Qt::NoPen);p.setBrush(QColor(90,90,96,46));p.drawRoundedRect(o,10,10);
-                write(o,other,QColor(70,70,76));
+                write(o,other,false);
             }
         }
-        p.setPen(QPen(dark?QColor(77,77,77):QColor(201,204,209),1));p.setBrush(dark?QColor(43,44,47):QColor(255,255,255));
+        p.setPen(QPen(look.line,1));p.setBrush(bg);
         p.drawRoundedRect(QRectF(panel).adjusted(.5,.5,-.5,-.5),18,18);
         for(const auto &c:cells){
             const bool on=c.spot==hot;
             p.setPen(Qt::NoPen);
-            p.setBrush(on?blue:dark?QColor(85,89,96):QColor(209,213,219));
+            p.setBrush(on?blue:look.dark()?QColor(0x45474d):look.bar);
             p.drawRoundedRect(c.r,4,4);
         }
         if(hot.where!=Drop::None)return;   // the name already stands in the half it will take
