@@ -33,3 +33,5 @@ __pycache__/
 !/Select/profile.py
 !/Select/verify.cpp
 !/Select/verify.json
+/build/
+/.codex-runs/

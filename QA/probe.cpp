@@ -1,4 +1,5 @@
 // Script-driven probe for PenDot. Loaded beside snpendot in a renamed SpeedyNote copy.
+#include <QStyleHints>
 #include <QtWidgets>
 #include <QGenericPlugin>
 #include <QtGui/qpa/qwindowsysteminterface.h>
@@ -181,6 +182,13 @@ class Probe final:public QObject{
             if(auto *p=QApplication::activePopupWidget())p->grab().save(dir+"/"+a[0]+"-popup.png");
             auto *x=QApplication::activeWindow();if(x&&x!=m&&!x->inherits("MainWindow"))x->grab().save(dir+"/"+a[0]+"-top.png");
             if(m)m->grab().save(dir+"/"+a[0]+".png");return gap;}
+        if(c=="tree"){   // class, name, place and style of every visible widget in the active window
+            auto *x=QApplication::activeWindow();if(!x)return 1;
+            std::function<void(QWidget*,int)> t=[&](QWidget *w,int d){
+                if(!w->isVisible())return;const QPoint o=w->mapTo(x,QPoint());
+                log(QString("  ")+QString(d,' ')+w->metaObject()->className()+"#"+w->objectName()+QString(" %1,%2 %3x%4 ss=%5 bg=%6").arg(o.x()).arg(o.y()).arg(w->width()).arg(w->height()).arg(w->styleSheet().size()).arg(w->palette().color(w->backgroundRole()).name()));
+                for(auto *k:w->children())if(k->isWidgetType()&&!static_cast<QWidget*>(k)->isWindow())t(static_cast<QWidget*>(k),d+1);};
+            if(x!=m)t(x,0);else t(m,0);return 1;}
         if(c=="methods"){for(auto *o:m->findChildren<QObject*>())if(o->inherits(a[0].toUtf8())){auto *mo=o->metaObject();for(int i=mo->methodOffset();i<mo->methodCount();++i)log("  "+mo->method(i).methodSignature());for(int i=mo->propertyOffset();i<mo->propertyCount();++i)log(QString("  prop ")+mo->property(i).name());break;}return 1;}
         if(c=="actions"){QStringList s;for(auto *t:m->actions())s<<t->objectName()+"="+t->shortcut().toString()+(t->isEnabled()?"":"(off)");log("  "+s.join(" "));return 1;}
         if(c=="click"){for(auto *b:m->findChildren<QAbstractButton*>())if(b->isVisible()&&(b->toolTip().contains(a.join(' '))||b->text()==a.join(' '))){b->click();return gap;}log("  ERR no button");return gap;}
@@ -188,6 +196,7 @@ class Probe final:public QObject{
             for(auto *l:d->findChildren<QLabel*>())if(!l->text().isEmpty())log("  dlg "+l->text().left(160));
             for(auto *b:d->findChildren<QAbstractButton*>())if(b->text().remove('&')==a.value(0)){b->click();return gap*3;}
             QStringList s;for(auto *b:d->findChildren<QAbstractButton*>())s<<b->text();log("  buttons "+s.join("|"));return 1;}
+        if(c=="scheme"){QGuiApplication::styleHints()->setColorScheme(a[0]=="dark"?Qt::ColorScheme::Dark:Qt::ColorScheme::Light);return gap*4;}
         if(c=="lineedit"){auto *e=new QLineEdit(m);e->setObjectName("QAEdit");e->show();e->setFocus();return gap;}
         if(c=="lineeditoff"){delete m->findChild<QLineEdit*>("QAEdit");return gap;}
         if(c=="lock"||c=="unlock"){static HANDLE mx=CreateMutexW(nullptr,FALSE,L"Local\\PenDotQAClip");if(c=="lock")WaitForSingleObject(mx,25000);else ReleaseMutex(mx);return 1;}
@@ -226,5 +235,5 @@ public:
     }
 };
 class P:public QGenericPlugin{Q_OBJECT Q_PLUGIN_METADATA(IID QGenericPluginFactoryInterface_iid FILE "probe.json")
-public:QObject *create(const QString&,const QString&)override{return QRegularExpression("/sn[1-6]\\.exe$").match(QCoreApplication::applicationFilePath()).hasMatch()?new Probe:nullptr;}};
+public:QObject *create(const QString&,const QString&)override{return QRegularExpression("/sn[1-7]\\.exe$").match(QCoreApplication::applicationFilePath()).hasMatch()?new Probe:nullptr;}};
 #include "probe.moc"

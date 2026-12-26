@@ -10,7 +10,7 @@ def wipe(path):
     for x in subs: wipe(path+'\\'+x)
     winreg.DeleteKey(winreg.HKEY_CURRENT_USER,path)
 def clean():
-    for n in range(1,7):
+    for n in range(1,8):
         wipe('Software\\SpeedyNQA%d'%n)
         for v in ('APPDATA','LOCALAPPDATA'):
             d=pathlib.Path(os.environ[v])/('SpeedyNQA%d'%n)
@@ -20,7 +20,7 @@ def clean():
 def copies():
     shutil.copytree(P.parent/'v2.0.0-alpha1'/'{app}',app)
     b=(app/'speedynote.exe').read_bytes();u='SpeedyNote'.encode('utf-16le')
-    for n in range(1,7):
+    for n in range(1,8):
         t='SpeedyNQA%d'%n
         c=b.replace(b'\0SpeedyNote_SingleInstance\0',b'\0'+t.encode()+b'_SingleInstance\0');assert c!=b
         # Every whole-word name counts, whatever byte stands before it: two of them follow numeric constants.
@@ -29,6 +29,9 @@ def copies():
         c=re.sub(rb'(?<![A-Za-z0-9_.]\0)'+re.escape(u)+rb'(?=\0\0)',t.encode('utf-16le'),c);assert len(c)==len(b)
         left=[m.start() for m in re.finditer(rb'SpeedyNote\0|'+re.escape(u)+rb'\0\0',c)]
         assert not left,('real name still in the copy',[c[i-24:i+24] for i in left])
+        if n==7:   # this one takes "is Windows dark" from its own settings
+            k=rb'HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize';assert k in c
+            c=c.replace(k,(rb'HKEY_CURRENT_USER\Software\SpeedyNQA7\App\Dark').ljust(len(k),b'x'))
         (app/('sn%d.exe'%n)).write_bytes(c)
 def probe():
     D=P/'sdk'/'clang64';I=D/'include'/'qt6';o=Q/'probe'/'generic';o.mkdir(parents=True)

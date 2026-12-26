@@ -330,7 +330,7 @@ protected:
             p.save();
             if(dragging)p.setClipRegion(QRegion(rect())-box);
             p.fillRect(rect(),QColor(0,0,0,88));p.restore();
-            if(dragging){p.setPen(QPen(QColor(33,146,255),2));p.drawRect(box);}
+            if(dragging){p.setPen(QPen(QColor(26,115,232),2));p.drawRect(box);}
         } else {
             p.setCompositionMode(QPainter::CompositionMode_Source);
             p.fillRect(rect(),QColor(0,0,0,2));
@@ -339,13 +339,13 @@ protected:
             if(pos.x()+preview.width()>width())pos.rx()-=preview.width()+36;
             if(pos.y()+preview.height()>height())pos.ry()-=preview.height()+40;
             p.setOpacity(.8);p.drawPixmap(pos,preview);p.setOpacity(1);
-            p.setPen(QPen(QColor(35,111,204),1));p.drawRect(QRect(pos,preview.size()));
+            p.setPen(QPen(QColor(26,115,232),1));p.drawRect(QRect(pos,preview.size()));
         }
         const auto msg=placing?QStringLiteral("点一下放置图片   ·   第 1 键或 Esc 取消"):
                                QStringLiteral("拖动框选截图   ·   第 1 键或 Esc 取消");
         QRect label((width()-330)/2,14,330,32);
         if(here.y()<62)label.moveBottom(height()-14);
-        p.setPen(Qt::NoPen);p.setBrush(QColor(35,35,38,228));p.drawRoundedRect(label,7,7);
+        p.setPen(Qt::NoPen);p.setBrush(QColor(41,41,43,228));p.drawRoundedRect(label,8,8);
         p.setPen(Qt::white);p.drawText(label,Qt::AlignCenter,msg);
     }
 };
@@ -429,6 +429,7 @@ class Watcher final : public QObject {
 public:
     Watcher() { QCoreApplication::instance()->installEventFilter(this); }
     bool eventFilter(QObject *obj,QEvent *e) override {
+        Theme::watch(obj,e);
         if (TabDrag::filter(e)||handleSideKey(obj,e)||board.handle(obj,e))return true;
         if(e->type()==QEvent::Show && obj->isWidgetType() && obj->inherits("MainWindow")) {
             auto *w=static_cast<QWidget*>(obj);

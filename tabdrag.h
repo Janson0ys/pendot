@@ -168,7 +168,7 @@ public:
     }
 protected:
     void paintEvent(QPaintEvent*)override{
-        const QColor blue(33,146,255);
+        const QColor blue(26,115,232);
         QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
         QFont big=font();big.setPixelSize(20);big.setBold(true);
         auto write=[&](const QRect &r,const QString &s,const QColor &c){
@@ -178,26 +178,25 @@ protected:
         if(hot.where!=Drop::None){
             const double share=hot.ratio;
             const QRect r=half(hot.where,share).adjusted(5,5,-5,-5);
-            p.setPen(QPen(blue,3));p.setBrush(QColor(33,146,255,70));p.drawRoundedRect(r,10,10);
-            write(r,name,QColor(10,74,140));
+            p.setPen(QPen(blue,3));p.setBrush(QColor(26,115,232,50));p.drawRoundedRect(r,10,10);
+            write(r,name,QColor(23,78,166));
             if(hot.where!=Drop::Whole){
                 const QRect o=half(hot.where==Drop::Left?Drop::Right:Drop::Left,share).adjusted(5,5,-5,-5);
                 p.setPen(Qt::NoPen);p.setBrush(QColor(90,90,96,46));p.drawRoundedRect(o,10,10);
                 write(o,other,QColor(70,70,76));
             }
         }
-        p.setPen(Qt::NoPen);
-        for(int i=4;i>0;--i){p.setBrush(QColor(0,0,0,9));p.drawRoundedRect(panel.adjusted(-i,-i+2,i,i+2),12+i,12+i);}
-        p.setPen(QPen(dark?QColor(90,96,106):QColor(150,168,190),1));p.setBrush(dark?QColor(44,46,50,248):QColor(226,236,247,248));
-        p.drawRoundedRect(QRectF(panel).adjusted(.5,.5,-.5,-.5),12,12);
+        p.setPen(QPen(dark?QColor(77,77,77):QColor(201,204,209),1));p.setBrush(dark?QColor(43,44,47):QColor(255,255,255));
+        p.drawRoundedRect(QRectF(panel).adjusted(.5,.5,-.5,-.5),18,18);
         for(const auto &c:cells){
             const bool on=c.spot==hot;
-            p.setPen(QPen(on?QColor(0,95,184):dark?QColor(150,156,166):QColor(118,130,146),1.5));
-            p.setBrush(on?blue:dark?QColor(76,80,88):QColor(196,207,220));
-            p.drawRoundedRect(QRectF(c.r).adjusted(.5,.5,-.5,-.5),5,5);
+            p.setPen(Qt::NoPen);
+            p.setBrush(on?blue:dark?QColor(85,89,96):QColor(209,213,219));
+            p.drawRoundedRect(c.r,4,4);
         }
+        if(hot.where!=Drop::None)return;   // the name already stands in the half it will take
         const QRect c=chip();
-        p.setPen(QPen(Qt::white,1));p.setBrush(QColor(35,35,38,235));p.drawRoundedRect(c,8,8);
+        p.setPen(Qt::NoPen);p.setBrush(QColor(41,41,43));p.drawRoundedRect(c,8,8);
         p.setFont(font());p.setPen(Qt::white);
         p.drawText(c.adjusted(12,0,-12,0),Qt::AlignCenter,fontMetrics().elidedText(name,Qt::ElideRight,c.width()-24));
     }

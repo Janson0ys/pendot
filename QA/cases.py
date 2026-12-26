@@ -151,3 +151,32 @@ sc('mid-loop',"key F6 cs\npendown d:85,60\npendrag d:250,60\npendrag d:250,130\n
 sc('wait-close',O2+IMG+COPY+"fire file.close_tab\nwait 300\nstate\n",lambda r,o:noerr(o)+ex('点一下放' not in states(o)[-1],'stale prompt'),**two)
 sc('launcher',"fire navigation.launcher\nwait 900\nkey F7 cs\nkey F8 cs\nkey F9 cs\nkey F5 cs\nkey F6 cs\nwait 300\nshow\nwait 500\nstate\nkey F9 cs\nkey F6 cs\nstate\n",lambda r,o:noerr(o)+ex([btn(s).split()[0] for s in states(o)[-2:]]==['Pen','Lasso'],str(len(states(o)))))
 sc('close-left',O2+dg('QaB',R2)+"fire view.focus_left_pane\nfire file.close_tab\nwait 600\nstate\nkey F6 cs\nstate\n",lambda r,o:noerr(o)+ex([tb(s) for s in states(o)]==['*QaA *QaB R','*QaB','*QaB'] and btn(states(o)[-1]).startswith('Lasso'),str([tb(s) for s in states(o)])),**two)
+# dashed ink: every dash is a stroke, undo and redo take the whole line
+D="click 实线\nwait 100\n";DP="d:200,300 d:260,305 d:320,300 d:380,310 d:440,300";U="fire edit.undo\nwait 100\n";RE="fire edit.redo\nwait 100\n"
+def count(want,page=0,book='QaA'): return lambda r,o:noerr(o)+ex({t:len(inks(r,t,book,page)) for t in want}==want,'strokes '+str({t:len(inks(r,t,book,page)) for t in want})+' want '+str(want))
+def gaps(tag,n): return lambda r,o:(lambda q:ex(len(q)==n and near(q[0]['x0'],200) and all(7<b['x0']-a['x1']<13 for a,b in zip(q,q[1:])),'dashes '+str([(round(a['x0']),round(a['x1'])) for a in q])))(sorted(inks(r,tag),key=lambda q:q['x0']))
+sc('dash-free',D+f"pen {DP}\nwait 100\nsnap a\n"+U+"snap b\n"+RE+"snap c\n",both(count(dict(a=12,b=0,c=12)),gaps('a',12)))
+sc('dash-mouse',D+f"mouse {DP}\nwait 100\nsnap a\n"+U+"snap b\n",count(dict(a=12,b=0)))
+sc('dash-marker',D+f"fire tool.marker\npen {DP}\nwait 100\nsnap a\n"+U+"snap b\n",count(dict(a=6,b=0)))
+sc('dash-off',f"pen {DP}\n"+D+f"pen d:200,200 d:300,200\nclick 虚线\npen d:200,250 d:300,250\nwait 100\nsnap a\n"+U+U+"snap b\n"+U+"snap c\n"+RE+RE+"snap d\n",count(dict(a=7,b=1,c=0,d=6)))
+sc('dash-line',D+"click Straight\npendown d:200,300\npendrag d:300,320\npendrag d:500,400\npenup d:500,400\nwait 100\nsnap a\n"+U+"snap b\n",both(count(dict(a=16,b=0)),gaps('a',16),lambda r,o:ex(near(max(q['x1'] for q in inks(r,'a')),500),'end missing')))
+sc('dash-line-tap',D+"click Straight\npen d:200,300\nwait 100\nsnap a\n",count(dict(a=0)))
+sc('dash-dot',D+"pen d:200,300\nwait 100\nsnap a\n"+U+"snap b\n",count(dict(a=1,b=0)))
+sc('dash-edge',D+"state\npen d:700,300 d:760,300 d:830,300 d:900,310 d:780,330 d:700,340\nwait 100\nstate\nsnap a\n"+U+"snap b\n",both(count(dict(a=10,b=0)),lambda r,o:ex(wd(states(o)[0])==wd(states(o)[-1]),'the view moved')))
+sc('dash-pan',D+"state\npen d:805,300 d:850,300\nwait 100\nsnap a\npen d:200,300 d:300,300\nwait 100\nsnap b\n",count(dict(a=0,b=5)))
+sc('dash-side',D+"pendown d:200,300\npendrag d:213,300\nkey F6 cs\npendrag d:300,300\npendrag d:400,300\nstate\npenup d:400,300\nwait 200\nstate\nsnap a\n",both(count(dict(a=10)),seq(lambda s:btn(s).split()[0],['Pen','Lasso'])))
+FAR="fire zoom.fit\n"+"fire zoom.out\n"*4+"wait 200\n"
+sc('dash-insert',FAR+D+"pen d:100,200 d:160,200\npen d:200,1445 d:300,1445\npen d:100,400\nwait 100\nkey F8 cs\nwait 400\nsnap a\n"+U+U+"snap b\n",both(count(dict(a=4,b=0)),count(dict(a=5,b=5),2)))
+sc('dash-pages',FAR+D+"pen d:300,1060 d:300,1240\nwait 100\nsnap a\n"+U+"snap b\n",both(count(dict(a=4,b=0)),count(dict(a=5,b=0),1)))
+sc('dash-image',"fire zoom.fit\nwait 200\n"+D+"pen d:200,500 d:300,500\nfire tool.lasso\nwait 100\npen d:167,95\nwait 300\n"+COPY+"pen d:400,600\nwait 250\nsnap a\n"+U+"snap b\n"+U+"snap c\n",both(count(dict(a=5,b=5,c=0)),lambda r,o:ex([len(imgs(r,t)) for t in 'abc']==[1,0,0],'pictures')))
+sc('dash-canvas',"fire file.new_edgeless\nwait 900\n"+D+"pen w:.2,.5 w:.7,.55\nwait 200\ngrab a\n"+U+"wait 100\ngrab b\n",lambda r,o:noerr(o)+ex(dark(r/'a.png')>300 and dark(r/'b.png')<20,f"ink {dark(r/'a.png')} then {dark(r/'b.png')}"))
+sc('dash-split',O2+dg('QaB',L2)+"view 0\n"+D+"pen d:200,300 d:260,300\nview 1\npen d:200,300 d:300,300\nwait 100\nsnap a\nfire view.focus_left_pane\nsnap a2\nfire view.focus_right_pane\nwait 60\n"+U+"snap b\nfire view.focus_left_pane\nsnap b2\n"+U+"snap c2\n",both(count(dict(a=5,b=0)),count(dict(a2=3,b2=3,c2=0),0,'QaB')),**two)
+sc('dash-narrow',"win 60 60 760 900\nwait 200\ngrab a\nwin 60 60 900 900\nwait 200\n"+D+"state\n",lambda r,o:noerr(o)+ex('toast=虚线' in states(o)[-1],'no switch'))
+# colours
+def px(f,x,y): from_=__import__('PIL.Image').Image.open(f).convert('RGB');return '#%02x%02x%02x'%from_.getpixel((x,y))
+def dark(f): i=__import__('PIL.Image').Image.open(f).convert('L');w,h=i.size;return sum(1 for v in i.crop((int(w*.19),int(h*.45),int(w*.71),int(h*.62))).getdata() if v<90)
+def look(bar,line): return lambda r,o:(lambda got:noerr(o)+ex(got==(bar,bar,line),str(got)))((px(r/'a.png',400,20),px(r/'b.png',1500,90),px(r/'b.png',60,181)))
+LK=O2+"grab a\npen t:QaB W:961,180\nwait 1500\ngrab b\n"
+sc('look-light',LK,look('#d9dce1','#1a73e8'),**two); sc('look-dark',"scheme dark\n"+LK,look('#141517','#8ab4f8'),dark=True,**two)
+sc('dark-write',"scheme dark\n"+B+D+f"pen {DP}\n"+K+W+"snap a\n",both(count(dict(a=12)),seq(pc,['#ff7755'])),dark=True)
+

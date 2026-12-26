@@ -64,6 +64,7 @@ def run(slot,name,script,books=('QaA',),plug=None,timeout=75,prefs=None,env=None
             for x in subs:
                 if x!='session': read(path+'\\'+x,rel+x+'\\')
         read('Software\\SpeedyNote\\App');mine.pop('RecentDocuments',None)
+        if slot==7: mine['Dark'.ljust(36,'x')+'\\AppsUseLightTheme']=0   # the path setup.py wrote into this copy
         for q,v in {**mine,"pen\\selectedColor":2,**(reg or {})}.items():
             v,t=v if isinstance(v,tuple) else (v,winreg.REG_DWORD if isinstance(v,int) else winreg.REG_SZ)
             sub,_,name=q.rpartition('\\')

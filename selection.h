@@ -15,6 +15,8 @@
 #include <QFileInfo>
 #include <QStyle>
 #include <QRegularExpression>
+#include <QPushButton>
+#include "theme.h"
 
 static QString preferencesPath(){
     return QFileInfo(qEnvironmentVariable("SN_PENDOT_STATUS")).absolutePath()+"/preferences.ini";
@@ -27,7 +29,7 @@ static void toast(QWidget *window, const QString &message,int ms=1050) {
         l->setObjectName("PenDotMessage");
         l->setAttribute(Qt::WA_TransparentForMouseEvents);
         l->setAlignment(Qt::AlignCenter);
-        l->setStyleSheet("QLabel#PenDotMessage {background: #29292b; color: white; border-radius: 7px; padding: 6px 14px; font: 14px 'Microsoft YaHei UI';}");
+        l->setStyleSheet("QLabel#PenDotMessage {background: #29292b; color: white; border-radius: 8px; padding: 6px 14px; font: 14px 'Microsoft YaHei UI';}");
         auto *t=new QTimer(l);t->setSingleShot(true);QObject::connect(t,&QTimer::timeout,l,&QLabel::hide);
     }
     l->setText(message);l->adjustSize();
@@ -53,35 +55,72 @@ static QWidget* activePaper(QWidget *w) {
 static bool allowed(QWidget *win,const char *id) {
     auto *a=action(win,id);return a && a->isEnabled();
 }
+#include "dashes.h"
+
+class Switches final:public QObject {   // SpeedyNote does not count these when it measures its toolbar
+    struct One{QWidget *mine,*neighbour;};
+    QWidget *bar;
+    QList<One> all;   // the first keeps its place longest
+    void fit(){
+        auto *row=bar->layout();
+        const auto edge=row->contentsMargins();
+        int used=edge.left()+edge.right();
+        auto own=[this](QWidget *w){for(const auto &o:all)if(o.mine==w)return true;return false;};
+        for(int i=0;i<row->count();++i)
+            if(auto *w=row->itemAt(i)->widget();w && !w->isHidden() && !own(w))used+=row->itemAt(i)->sizeHint().width()+row->spacing();
+        for(const auto &o:all){
+            const int more=o.mine->sizeHint().width()+row->spacing();
+            const bool show=!o.neighbour->isHidden() && used+more<=bar->width();
+            if(show)used+=more;
+            if(show==o.mine->isHidden())o.mine->setVisible(show);
+        }
+    }
+public:
+    explicit Switches(QWidget *toolbar):QObject(toolbar),bar(toolbar){setObjectName("PenDotSwitches");bar->installEventFilter(this);}
+    void add(QWidget *mine,QWidget *neighbour){all.prepend({mine,neighbour});fit();}
+    bool eventFilter(QObject *,QEvent *e) override {
+        if(e->type()==QEvent::Resize||e->type()==QEvent::LayoutRequest||e->type()==QEvent::Show)fit();
+        return false;
+    }
+};
+static QCheckBox* addSwitch(QWidget *bar,const char *name,const QString &after,const QString &on,const QString &off) {
+    auto *row=qobject_cast<QHBoxLayout*>(bar->layout());if(!row)return nullptr;
+    for(auto *b:bar->findChildren<QAbstractButton*>()){
+        if(!b->toolTip().endsWith(after)||row->indexOf(b)<0)continue;
+        auto *button=new QCheckBox(off,bar);
+        button->setObjectName(name);
+        button->setFocusPolicy(Qt::NoFocus);
+        button->setCursor(Qt::PointingHandCursor);
+        QObject::connect(button,&QCheckBox::toggled,button,[button,on,off](bool set){button->setText(set?on:off);});
+        row->insertWidget(row->indexOf(b)+1,button);
+        auto *room=bar->findChild<QObject*>("PenDotSwitches",Qt::FindDirectChildrenOnly);
+        static_cast<Switches*>(room?room:new Switches(bar))->add(button,b);
+        return button;
+    }
+    return nullptr;
+}
 static void installSwitch(QWidget *win) {
     auto *bar=part(win,"Toolbar");if(!bar||bar->findChild<QCheckBox*>("PenDotInclude"))return;
-    auto *row=qobject_cast<QHBoxLayout*>(bar->layout());if(!row)return;
-    int at=-1;
-    for(auto *b:bar->findChildren<QAbstractButton*>())
-        if(b->toolTip().endsWith("(L)") && row->indexOf(b)>=0){at=row->indexOf(b);break;}
-    if(at<0)return;
-    auto *button=new QCheckBox(bar);
-    button->setObjectName("PenDotInclude");
-    button->setFocusPolicy(Qt::NoFocus);
-    button->setToolTip(QStringLiteral("打开后可点选或圈选图片。关闭后套索只选笔迹。"));
-    button->setAccessibleName(QStringLiteral("套索包含图片"));
-    button->setCursor(Qt::PointingHandCursor);
-    button->setStyleSheet("QCheckBox#PenDotInclude {font: 14px 'Microsoft YaHei UI';spacing:5px; padding:3px 6px;border:1px solid #969699;border-radius:6px;}"
-        "QCheckBox#PenDotInclude:checked {background:#29292c;color:white;border-color:#29292c;}"
-        "QCheckBox#PenDotInclude::indicator {width:0px;height:0px;border:none;image:none;background:transparent;}");
-    auto render=[button](bool on){button->setText(on?QStringLiteral("✓ 包含图片"):QStringLiteral("仅选笔迹"));};
-    button->setChecked(QSettings(preferencesPath(),QSettings::IniFormat).value("selection/images",true).toBool());
-    render(button->isChecked());
-    QObject::connect(button,&QCheckBox::toggled,button,[win,render](bool on){
-        render(on);
+    auto *images=addSwitch(bar,"PenDotInclude","(L)",QStringLiteral("包含图片"),QStringLiteral("仅选笔迹"));
+    if(!images)return;
+    images->setToolTip(QStringLiteral("打开后可点选或圈选图片。关闭后套索只选笔迹。"));
+    images->setAccessibleName(QStringLiteral("套索包含图片"));
+    images->setChecked(QSettings(preferencesPath(),QSettings::IniFormat).value("selection/images",true).toBool());
+    QObject::connect(images,&QCheckBox::toggled,images,[win](bool on){
         QSettings(preferencesPath(),QSettings::IniFormat).setValue("selection/images",on);
         if(auto *v=activePaper(win);v && v->property("pdUnified").toBool()){
             if(!on && v->property("pdTool").toInt()==int(ToolType::ObjectSelect))runAction(win,"tool.lasso");
         }
         toast(win,on?QStringLiteral("套索 · 包含图片"):QStringLiteral("套索 · 仅选笔迹"));
     });
-    row->insertWidget(at+1,button);
-    button->show();
+    if(!action(win,"edit.undo")||!action(win,"edit.redo"))return;
+    auto *dashed=addSwitch(bar,"PenDotDash","(/)",QStringLiteral("虚线"),QStringLiteral("实线"));
+    if(!dashed)return;
+    dashed->setToolTip(QStringLiteral("点一下切换实线和虚线。钢笔、荧光笔和直线都有效。"));
+    dashed->setAccessibleName(QStringLiteral("虚线"));
+    QObject::connect(dashed,&QCheckBox::toggled,dashed,[win](bool on){toast(win,on?QStringLiteral("虚线"):QStringLiteral("实线"));});
+    new UndoLines(win,bar);
+    Theme::refresh(bar);
 }
 
 enum class Stored { Empty, Ink, Image };
@@ -90,6 +129,7 @@ static Stored stored=Stored::Empty;
 class Selection final:public QObject {
     Q_OBJECT
     QWidget *v;
+    Dashes *dashes;
     ToolType tool=ToolType::Pen,back=ToolType::Pen;
     bool ink=false, unified=false, internal=false,tracking=false,down=false,consumeUp=false;
     bool receiving=false,modified=false,clipboardOK=false, otherClick=false;
@@ -274,10 +314,8 @@ class Selection final:public QObject {
         if(!v->rect().contains(v->mapFromGlobal(global)))global=v->mapToGlobal(v->rect().center());
         auto *m=new QMenu(win());openMenu=m;
         m->setObjectName("PenDotEdit");m->setAttribute(Qt::WA_DeleteOnClose);
-        m->setStyleSheet("QMenu#PenDotEdit {background:#fff;color:#1c1c1f;border:1px solid #cdcdcf;border-radius:8px;padding:5px;font:15px 'Microsoft YaHei UI';}"
-                         "QMenu#PenDotEdit::item {padding:7px 28px 7px 17px;border-radius:5px;min-width:94px;}"
-                         "QMenu#PenDotEdit::item:selected{background:#242426;color:white;}"
-                         "QMenu#PenDotEdit::item:disabled{color:#aaa;} QMenu#PenDotEdit::separator{height:1px;background:#e3e3e5;margin:4px 9px;}");
+        m->setAttribute(Qt::WA_TranslucentBackground);
+        m->setStyleSheet(Theme::menu(Look::of(v))+"QMenu{font:14px 'Microsoft YaHei UI';}QMenu::item{min-width:94px;}");
         const bool sel=selected();
         auto add=[&](QString label, QString op,bool enabled=true){
             auto *a=m->addAction(label);a->setObjectName("pd."+op);a->setEnabled(enabled);
@@ -300,7 +338,7 @@ private slots:
     void onTool(ToolType next) {
         const bool wasSelect=selecting();
         if(next==ToolType::Pen || next==ToolType::Marker)back=next;
-        tool=next;v->setProperty("pdTool",int(tool));
+        tool=dashes->tool=next;v->setProperty("pdTool",int(tool));
         if(tool!=ToolType::Lasso){ink=false;tracking=false;}
         if(tool==ToolType::Lasso)unifiedMode(true);
         if(!selecting()){
@@ -317,7 +355,7 @@ private slots:
     void onPan(QPointF pt){pan=pt;gotPan=true;}
     void onModified(){modified=true;}
 public:
-    explicit Selection(QWidget *paper):QObject(paper),v(paper) {
+    explicit Selection(QWidget *paper):QObject(paper),v(paper),dashes(new Dashes(paper)) {   // its filter runs after this one
         setObjectName("PenDotSelection");
         connect(v,SIGNAL(toolChanged(ToolType)),this,SLOT(onTool(ToolType)));
         connect(v,SIGNAL(lassoSelectionChanged(bool)),this,SLOT(onInk(bool)));
@@ -326,6 +364,7 @@ public:
         connect(v,SIGNAL(currentPageChanged(int)),this,SLOT(onPage(int)));
         connect(v,SIGNAL(panChanged(QPointF)),this,SLOT(onPan(QPointF)));
         connect(v,SIGNAL(documentModified()),this,SLOT(onModified()));
+        dashes->pixel=[this]{QPointF o;qreal u=0;return camera(o,u)?u:0;};
         v->installEventFilter(this);
     }
     static Selection* of(QWidget *paper) {
@@ -348,7 +387,7 @@ public:
         else if(fire("tool.eraser"))toast(win(),QStringLiteral("橡皮擦"),800);
     }
     bool eventFilter(QObject *,QEvent *e) override {
-        if(internal)return false;
+        if(internal||Dashes::own())return false;
         const auto type=e->type();
         if(type==QEvent::Hide || type==QEvent::WindowDeactivate){
             down=tracking=otherClick=consumeUp=touching=false;later=0;
