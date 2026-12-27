@@ -36,7 +36,7 @@ class AddPage final:public PenButton {
     void place(){
         auto *m=list?list->model():nullptr;
         const int n=m?m->rowCount():0;
-        if(!n || !list->isVisible() || list->selectionMode()==QListView::NoSelection){
+        if(!n || !list->isVisible() || list->selectionMode()==QListView::NoSelection || list->property("pdFavourites").toBool()){
             hide();strip->hide();return;
         }
         const bool night=list->styleSheet().contains("#2a2e32",Qt::CaseInsensitive);
@@ -74,7 +74,7 @@ class AddPage final:public PenButton {
     void schedule(){layoutTimer.start();}
     void scrollChanged(){
         // PagePanel scrolls back to the current page on delayed timers. Correct it before the next paint.
-        if(list && !keepBottom.hasExpired()){
+        if(list && !keepBottom.hasExpired() && !list->property("pdFavourites").toBool()){
             auto *bar=list->verticalScrollBar();
             if(bar->value()!=bar->maximum())bar->setValue(bar->maximum());
         }
@@ -82,6 +82,8 @@ class AddPage final:public PenButton {
     }
     bool eventFilter(QObject *o,QEvent *e)override{
         const auto t=e->type();
+        if(o==list && t==QEvent::DynamicPropertyChange &&
+           static_cast<QDynamicPropertyChangeEvent*>(e)->propertyName()=="pdFavourites"){keepBottom={};schedule();}
         if(o!=parentWidget() && (t==QEvent::Wheel || t==QEvent::MouseButtonPress || t==QEvent::MouseButtonDblClick ||
            t==QEvent::TabletPress || t==QEvent::TouchBegin || t==QEvent::KeyPress))keepBottom={};
         // A deferred thumbnail resize can leave both the viewport and its scroll range unchanged.

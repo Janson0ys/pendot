@@ -5,30 +5,40 @@
 #include "notebooks.h"
 #include <QBitArray>
 
-class InsertPdfDialog final:public Shelf::DialogDetail::Dialog {
-    QString parse(int total){
-        const auto text=name->text().trimmed();
-        if(text.isEmpty()){pages="all";return {};}
-        static const QRegularExpression range(R"(^\s*([0-9]+)(?:\s*[\p{Pd}−~～〜]\s*([0-9]+))?\s*$)");
-        QBitArray selected(total);
-        for(const auto &part:text.split(QRegularExpression("[,，、]"))){
-            const auto m=range.match(part);
-            if(!m.hasMatch())return "页码写成 3-7, 12 这样";
-            const int a=m.captured(1).toInt(),b=m.hasCaptured(2)?m.captured(2).toInt():a;
-            if(a<1||a>total||b<1||b>total)
-                return QString("只有 %1 页，没有第 %2 页").arg(total).arg(m.captured(a<1||a>total?1:2));
-            selected.fill(true,qMin(a,b)-1,qMax(a,b));
-        }
-        // Keep long ranges compact for the host's line edit.
-        QStringList ranges;
-        for(int i=0;i<total;++i)if(selected.testBit(i)){
-            const int first=i+1;
-            while(i+1<total&&selected.testBit(i+1))++i;
-            ranges<<(first==i+1?QString::number(first):QString("%1-%2").arg(first).arg(i+1));
-        }
-        pages=selected.count(true)==total?"all":ranges.join(',');
-        return {};
+static QString parsePageRange(const QString &text,QBitArray &selected){
+    static const QRegularExpression range(R"(^\s*([0-9]+)(?:\s*[\p{Pd}−~～〜]\s*([0-9]+))?\s*$)");
+    const int total=selected.size();
+    selected.fill(false);
+    for(const auto &part:text.split(QRegularExpression("[,，、]"))){
+        const auto m=range.match(part);
+        if(!m.hasMatch())return "页码写成 3-7, 12 这样";
+        const int a=m.captured(1).toInt(),b=m.hasCaptured(2)?m.captured(2).toInt():a;
+        if(a<1||a>total||b<1||b>total)
+            return QString("只有 %1 页，没有第 %2 页").arg(total).arg(m.captured(a<1||a>total?1:2));
+        selected.fill(true,qMin(a,b)-1,qMax(a,b));
     }
+    return {};
+}
+
+static QString pageRanges(const QBitArray &selected){
+    QStringList ranges;
+    for(int i=0;i<selected.size();++i)if(selected.testBit(i)){
+        const int first=i+1;
+        while(i+1<selected.size()&&selected.testBit(i+1))++i;
+        ranges<<(first==i+1?QString::number(first):QString("%1-%2").arg(first).arg(i+1));
+    }
+    return ranges.join(',');
+}
+
+static QString pdfDirectory(const QString &chosen={}){
+    QSettings app(penDotOrganization(),"App");
+    const auto key="FileDialogs/lastOpenDirectory";
+    if(!chosen.isEmpty())app.setValue(key,QFileInfo(chosen).absolutePath());
+    const auto dir=app.value(key).toString();
+    return dir.isEmpty() || !QDir(dir).exists()?QDir::homePath():dir;
+}
+
+class InsertPdfDialog final:public Shelf::DialogDetail::Dialog {
 public:
     int at=0;
     QString pages;
@@ -64,8 +74,13 @@ public:
             icon->setAttribute(Qt::WA_TransparentForMouseEvents);icon->setGeometry(14,(b->height()-20)/2,20,20);
             icon->setPixmap(tintedSvg(svg,main?c.primaryText:QColor(c.dark()?0xb4b8be:0x43484f),{20,20},devicePixelRatioF()));
             connect(b,&QPushButton::clicked,this,[this,position,total]{
-                const auto error=parse(total);
-                if(error.isEmpty()){at=position;accept();return;}
+                QBitArray selected(total);
+                const auto text=name->text().trimmed();
+                const auto error=text.isEmpty()?QString():parsePageRange(text,selected);
+                if(error.isEmpty()){
+                    pages=text.isEmpty() || selected.count(true)==total?"all":pageRanges(selected);
+                    at=position;accept();return;
+                }
                 reason->setText(error);reason->show();adjustSize();name->setFocus();
                 name->setStyleSheet("QLineEdit{border-color:"+Shelf::Colors::current().warn.name()+";}");
             });
@@ -225,15 +240,11 @@ class PageActions final:public QObject {
             return win && v && activePaper(win)==v;
         };
         if(paths.isEmpty()){
-            QSettings app(penDotOrganization(),"App");
-            const auto key="FileDialogs/lastOpenDirectory";
-            auto dir=app.value(key).toString();
-            if(dir.isEmpty() || !QDir(dir).exists())dir=QDir::homePath();
-            auto *picker=new QFileDialog(win,"插入 PDF",dir,"PDF (*.pdf)");
+            auto *picker=new QFileDialog(win,"插入 PDF",pdfDirectory(),"PDF (*.pdf)");
             picker->setFileMode(QFileDialog::ExistingFile);
             if(!ask(v,picker,[&]{paths=picker->selectedFiles();}))return;
             if(paths.isEmpty())return;
-            app.setValue(key,QFileInfo(paths.first()).absolutePath());
+            pdfDirectory(paths.first());
         }
         while(!paths.isEmpty() && resume()){
             const auto path=paths.takeFirst();

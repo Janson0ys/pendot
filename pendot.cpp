@@ -457,6 +457,7 @@ public:
 #include "shelf.h"
 #include "addpage.h"
 #include "insertpdf.h"
+#include "pagepanel.h"
 class Watcher final : public QObject {
     Board board;
     PageActions pages;
@@ -481,6 +482,7 @@ public:
                 new WindowMemory(w);
                 AddPage::install(w);
                 pages.install(w);
+                Pages::PageMarks::install(w);
             }
             installSwitch(w);
             TabDrag::install(w);
