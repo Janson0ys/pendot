@@ -16,7 +16,6 @@ class PenGroup final:public QObject {
         QAbstractButton *icon;
         QList<QWidget*> colors;
         QGraphicsOpacityEffect *fade;
-        int pressX=-1;
     };
     Tool tools[4]{},*active=nullptr;
     QWidget *bar;
@@ -85,7 +84,7 @@ class PenGroup final:public QObject {
         const auto c=preset->property("color").value<QColor>();
         const qreal l=.2126*c.redF()+.7152*c.greenF()+.0722*c.blueF();
         const bool edge=look.dark()?l<.18:l>.65;
-        const bool split=dash->isChecked();
+        const bool split=dash->isChecked() && &t!=&tools[3];   // text highlights have no dashes
         p.setOpacity(opacity);p.setRenderHint(QPainter::Antialiasing);
         p.setBrush(c);p.setPen(edge?QPen(look.dark()?QColor(255,255,255,140):QColor(27,27,27,107)):QPen(Qt::NoPen));
         for(int i=0;i<(split?3:1);++i){
@@ -162,15 +161,14 @@ private:
             else collapse();
         },QEasingCurve::Linear);
     }
-    void open(Tool &t,int x){
+    void open(Tool &t){
         if(active==&t){
             if(closing)slide(true);else keep();
             return;
         }
         collapse();
         row->activate();
-        // Clicking to the right of another drawer removes that drawer before clicked().
-        anchor=tools[0].box->x()+x-t.box->x();
+        anchor=tools[0].box->x();   // every tool keeps its place, only this one grows
         active=&t;pin();
         Native::setExpanded(t.box,true);
         bar->updateGeometry();t.box->update();
@@ -200,12 +198,10 @@ private:
             else if(active==&t)collapse();
             t.box->update();
         });
-        connect(t.icon,&QAbstractButton::pressed,this,[&t]{t.pressX=t.box->x();});
         connect(t.icon,&QAbstractButton::clicked,this,[this,&t]{
             if(!t.icon->isChecked())return;
             if(active==&t && !closing)slide(false);
-            else open(t,t.pressX<0?t.box->x():t.pressX);
-            t.pressX=-1;
+            else open(t);
         });
     }
     explicit PenGroup(QWidget *toolbar):QObject(toolbar),bar(toolbar),row(static_cast<QHBoxLayout*>(bar->layout())),look(Look::of(bar)){
@@ -288,8 +284,7 @@ public:
         connect(shape,&QAbstractButton::toggled,this,&PenGroup::collapse);
     }
     void board(){
-        row->activate();
-        for(auto &t:tools)if(t.icon->isChecked()){open(t,t.box->x());return;}
+        for(auto &t:tools)if(t.icon->isChecked()){open(t);return;}
     }
 };
 

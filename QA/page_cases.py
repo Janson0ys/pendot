@@ -91,26 +91,44 @@ pc_('g-jump',T(3)+T(1,'body','pen'),same(1,2,3))
 pc_('g-add',"hit PenDotAddPage\nwait 400\n",lambda r,o:noerr(o)+ex(len(ids(r,'end'))==4,f"{len(ids(r,'end'))} pages"))
 pc_('g-narrow',"sidewidth 160\nwait 300\n"+PICK_+T(2)+"grab a\npagebar\n",both(picked('2','2'),label('Pages.count','已选 1 页')))
 # ---- turning
-def turned(*q):   # quarter turns of each page against the start
+def page_json(r,tag,i):
+    f=r/('snap-'+tag)/'QaA.snb'/'pages'/(ids(r,tag)[i]+'.json')
+    if f.exists(): return json.loads(f.read_text('utf8'))
+    m=doc(r,tag)['page_metadata'][ids(r,tag)[i]];return dict(width=m['width'],height=m['height'],layers=[],objects=[])
+def turned(*q,base='start'):   # quarter turns of each page against an earlier snapshot
     def c(r,o):
         bad=noerr(o);d='snap-end';out=[]
         for i,(u,n) in enumerate(zip(ids(r,'end'),q)):
-            a=json.loads((r/'snap-start'/'QaA.snb'/'pages'/(ids(r,'start')[i]+'.json')).read_text('utf8'));b=json.loads((r/d/'QaA.snb'/'pages'/(u+'.json')).read_text('utf8'))
-            w,h=a['width'],a['height'];f=lambda x,y,w=w,h=h:(x,y)
+            if not n and not (r/d/'QaA.snb'/'pages'/(u+'.json')).exists(): continue   # a PDF page nobody touched has no file
+            a,b=page_json(r,base,i),page_json(r,'end',i)
+            w,h=a['width'],a['height']
             pts=[(p['x'],p['y']) for l in a['layers'] for s in l['strokes'] for p in s['points']];box=[(o_['x']+o_['width']/2,o_['y']+o_['height']/2,o_.get('rotation',0)) for o_ in a['objects']]
             for _ in range(n): pts=[(h-y,x) for x,y in pts];box=[(h-y,x,t+90) for x,y,t in box];w,h=h,w
             got=[(p['x'],p['y']) for l in b['layers'] for s in l['strokes'] for p in s['points']];gb=[(o_['x']+o_['width']/2,o_['y']+o_['height']/2,o_.get('rotation',0)) for o_ in b['objects']]
             bad+=ex((round(b['width']),round(b['height']))==(round(w),round(h)),f'page {i+1} is {b["width"]}x{b["height"]} want {w}x{h}')
             bad+=ex(len(got)==len(pts) and all(near(x[0],y[0],.1) and near(x[1],y[1],.1) for x,y in zip(got,pts)),f'page {i+1}: ink not turned {n}')
             bad+=ex(len(gb)==len(box) and all(near(x[0],y[0],.1) and near(x[1],y[1],.1) and near((x[2]-y[2])%360,0,.1) for x,y in zip(gb,box)),f'page {i+1}: pictures {gb} want {box}')
-        return bad+ex(ids(r,'end')==ids(r,'start'),'pages changed place or name')
+        return bad+ex(ids(r,'end')==ids(r,base),'pages changed place or name')
     return c
 pc_('t-one',PM(1,'turn')+"wait 400\n",both(turned(1,0,0),said('已旋转 1 页')))
 pc_('t-many',PICK_+T(1)+T(3)+HIT('turn')+"wait 500\n"+HIT('turn')+"wait 500\n",both(turned(2,0,2),picked('1,3')))
 pc_('t-undo',PM(1,'turn')+"wait 400\nfire edit.undo\nwait 500\n",turned(0,0,0))
 pc_('t-redo',PM(1,'turn')+"wait 400\nfire edit.undo\nwait 400\nfire edit.redo\nwait 500\n",turned(1,0,0))
-pc_('t-order',"page 0\npen d:200,700 d:300,720\nwait 300\n"+PM(1,'turn')+"wait 400\npen d:300,300 d:360,330\nwait 300\nfire edit.undo\nwait 300\nfire edit.undo\nwait 400\nfire edit.undo\nwait 300\n",turned(0,0,0))
-pc_('t-dashes',"page 0\ntoolclick B\nwait 300\nhit PenDotDash\npen d:200,700 d:300,700 d:400,700\nwait 300\n"+PM(1,'turn')+"wait 400\nfire edit.undo\nwait 400\nfire edit.undo\nwait 400\n",turned(0,0,0))
+pc_('t-order',"page 0\npen d:200,330 d:300,350\nwait 300\n"+PM(1,'turn')+"wait 400\npen d:300,300 d:360,330\nwait 300\nfire edit.undo\nwait 300\nfire edit.undo\nwait 400\nfire edit.undo\nwait 300\n",turned(0,0,0))
+pc_('t-dashes',"page 0\ntoolclick B\nwait 300\nhit PenDotDash\npen d:200,340 d:300,340 d:400,340\nwait 300\n"+PM(1,'turn')+"wait 400\nfire edit.undo\nwait 400\nfire edit.undo\nwait 400\n",turned(0,0,0))
 pc_('t-mark',PM(1,'turn')+"wait 300\n"+T(1,'mark')+"fire edit.undo\nwait 400\n",both(turned(0,0,0),marked(1)))
-pc_('t-pdf',IN('back')+"snap start\n"+PM(4,'turn')+"wait 700\ngrab a\n",lambda r,o:noerr(o)+ex([(round(json.loads((r/'snap-end'/'QaA.snb'/'pages'/(u+'.json')).read_text('utf8'))['width'])) for u in ids(r,'end')[3:4]]==[round(json.loads((r/'snap-start'/'QaA.snb'/'pages'/(ids(r,'start')[3]+'.json')).read_text('utf8'))['height']) ],'the PDF page did not turn')+ex(len(ids(r,'end'))==6,'pages lost'))
-pc_('t-pdf-undo',IN('back')+"snap start\n"+PM(4,'turn')+"wait 700\nfire file.save\nwait 400\nfire edit.undo\nwait 700\ngrab a\n",turned(0,0,0,0,0,0))
+def background(page,*want):   # the PDF page behind a page of the note, as it is stored in the note: rotation and words
+    def c(r,o):
+        import pymupdf
+        b=r/'snap-end'/'QaA.snb';p=doc(r,'end')['page_metadata'][ids(r,'end')[page-1]]
+        s=next((x for x in doc(r,'end')['pdf_sources'] if x['id']==p.get('pdf_source')),None)
+        if not s or not s.get('bundled'): return [f'page {page}: PDF not kept in the note: {s}']
+        q=pymupdf.open(b/s['bundled_file'])[s['page_map'][str(p['pdf_page'])]];got=(q.rotation,q.get_text().split()[:1])
+        left=[f.name for f in (r/'QaA.snb').glob('source-*') if not any(f.name in x.get('path','') for x in doc(r,'end')['pdf_sources'])]
+        return ex(got==(want[0],want[1:] and [want[1]] or got[1]),f'page {page} shows {got} want {want}')+ex(not left,f'left over {left}')
+    return c
+pc_('t-pdf',IN('back')+"snap s2\n"+PM(4,'turn')+"wait 700\npage 3\nwait 500\ngrab a\n",both(turned(0,0,0,1,0,0,base='s2'),background(4,90)))
+pc_('t-pdf-twice',IN('back')+"snap s2\n"+PICK_+T(4)+T(6)+HIT('turn')+"wait 700\n"+HIT('turn')+"wait 700\n",both(turned(0,0,0,2,0,2,base='s2'),background(4,180),background(6,180)))
+pc_('t-pdf-undo',IN('back')+"snap s2\n"+PM(4,'turn')+"wait 700\nfire file.save\nwait 400\nfire edit.undo\nwait 700\n",turned(0,0,0,0,0,0,base='s2'))
+pc_('t-one-page',PICK_+T(2)+T(3)+OTHER+"menuclick delete\nwait 500\n"+HIT('done')+"snap s2\n"+PM(1,'turn')+"wait 400\n",turned(1,base='s2'))
+pc_('t-reopen',IN('back')+"snap s2\n"+PM(4,'turn')+"wait 700\nfire file.save\nwait 400\nopen QaB.snb\nwait 300\nclosetab QaA\nwait 500\nopen QaA.snb\nwait 500\npage 3\nwait 500\ngrab a\n",both(turned(0,0,0,1,0,0,base='s2'),background(4,90)))
