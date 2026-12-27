@@ -537,7 +537,7 @@ class PageMarks final:public QWidget {
         c=dark?Look{0x2a2e32,0x363b40,0xb4b8be,0xececec,0x4d4d4d,0x8ab4f8}
               :Look{0xf5f5f5,0xe6e8eb,0x43484f,0x1b1b1b,0xc9ccd1,0x1a73e8};
         head->setStyleSheet(QString("#PenDotPages{background:%1;border-bottom:1px solid %2;}").arg(c.bar.name(),dark?"#3e4349":"#d9dce1"));
-        card->setStyleSheet(QString("QFrame{background:%1;border:1px solid %2;border-radius:6px;}").arg(dark?"#2b2c2f":"white",c.line.name()));
+        card->setStyleSheet(QString("QFrame{background:%1;border:1px solid %2;border-radius:6px;}").arg(dark?"#363b40":"white",c.line.name()));
         auto sub=QString("color:%1;background:transparent;").arg(dark?"#a4a9b0":"#5a6068");
         count->setStyleSheet(sub);empty->setStyleSheet(sub+"font:13px 'Microsoft YaHei UI';");
         head->update();update();
