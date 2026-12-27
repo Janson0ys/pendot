@@ -41,7 +41,6 @@ static BOOL WINAPI ptrRects(HANDLE,RECT *a,RECT *b){*a=*b={0,0,10000,10000};retu
 static BOOL WINAPI trackMouse(LPTRACKMOUSEEVENT t){
     RECT r;if((t->dwFlags&TME_LEAVE)&&GetWindowRect(t->hwndTrack,&r)&&!PtInRect(&r,fake))PostMessageW(t->hwndTrack,WM_MOUSELEAVE,0,0);
     return TRUE;}
-#include "../native.h"
 #include "shelfprobe.h"
 class Probe final:public QObject{
     Q_OBJECT
@@ -277,6 +276,11 @@ class Probe final:public QObject{
         if(c=="wheel"){auto *w=cur();const QPointF p=QRectF(w->rect()).center();QWheelEvent e(p,w->mapToGlobal(p),QPoint(),QPoint(0,a[0].toInt()),Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);QApplication::sendEvent(w,&e);return gap;}
         if(c=="page"){QMetaObject::invokeMethod(cur(),"scrollToPage",Qt::DirectConnection,Q_ARG(int,a[0].toInt()));return gap*3;}
         if(c=="tab"){for(auto *b:m->findChildren<QTabBar*>())if(b->inherits("TabBar"))for(int i=0;i<b->count();i++)if(b->tabText(i).endsWith(a[0]))b->setCurrentIndex(i);return gap*3;}
+        if(c=="clock"){   // clock on .. clock off : the longest stops of the event loop in between, in ms
+            static QTimer *t=nullptr;static QElapsedTimer last;static QList<qint64> gaps;
+            if(a[0]=="on"){gaps.clear();last.start();t=new QTimer(qApp);QObject::connect(t,&QTimer::timeout,qApp,[]{gaps<<last.restart();});t->start(5);}
+            else if(t){delete t;t=nullptr;std::sort(gaps.rbegin(),gaps.rend());QStringList s;for(auto g:gaps.mid(0,5))s<<QString::number(g);log("  longest stops "+s.join(" "));}
+            return 1;}
         if(c=="closetab"){for(auto *b:m->findChildren<QTabBar*>())if(b->inherits("TabBar"))for(int i=0;i<b->count();i++)if(b->tabText(i).endsWith(a[0])){QMetaObject::invokeMethod(b,"tabCloseRequested",Qt::DirectConnection,Q_ARG(int,i));return gap*4;}log("  ERR no tab "+a[0]);return gap;}
         if(c=="split"){for(auto *b:m->findChildren<QTabBar*>())if(b->inherits("TabBar"))for(int i=0;i<b->count();i++)if(b->tabText(i).endsWith(a[0])){QMetaObject::invokeMethod(b,"splitRequested",Qt::DirectConnection,Q_ARG(int,i));return gap*4;}return gap;}
         if(c=="ratio"){for(auto *b:m->findChildren<QSplitter*>())if(b->count()==2&&qobject_cast<QStackedWidget*>(b->widget(1))){int n=b->width();b->setSizes({int(n*a[0].toDouble()),n-int(n*a[0].toDouble())});QMetaObject::invokeMethod(b,"splitterMoved",Qt::DirectConnection,Q_ARG(int,1),Q_ARG(int,1));}return gap*3;}
@@ -394,23 +398,6 @@ class Probe final:public QObject{
             else if(a[1]=="badge")p=QPointF(cell.x()+(cell.width()-l->sizeHintForIndex(l->model()->index(i,0)).width()+16)/2.+14,cell.y()+20);
             else p=QRectF(cell).center();
             const bool pen=a.value(2)=="pen";raw(l->viewport(),p,0,pen);raw(l->viewport(),p,1,pen);raw(l->viewport(),p,2,pen);return gap*2;}
-        if(c=="nat"){   // the host's own functions, as native.h calls them
-            QWidget *v=cur();auto *d=Native::document(v);const int n=a.value(1).toInt();
-            if(a[0]=="ready")log(QString("  nat ready %1").arg(Native::ready()));
-            if(a[0]=="info"){auto *p=Native::page(d,n);log(QString("  nat page %1 id %2 loaded %3 mark %4 keys %5 at %6").arg(n).arg(Native::pageId(d,n).left(8)).arg(Native::isPageLoaded(d,n)).arg(Native::hasBookmark(d,n)).arg(Native::pageJson(p).keys().join(",").left(150)).arg(Native::pageIndex(d,Native::pageId(d,n))));}
-            if(a[0]=="mark"){Native::setBookmark(d,n,!Native::hasBookmark(d,n));log(QString("  nat mark %1 %2").arg(n).arg(Native::hasBookmark(d,n)));}
-            if(a[0]=="self"){log(QString("  nat self %1").arg(Native::importPages(v,d,{Native::pageId(d,0),Native::pageId(d,1)},n)));Native::refreshAfterImport(m,v,n);}
-            if(a[0]=="disk"){QElapsedTimer t;t.start();auto s=Native::load(dir+"/"+a[2]);log(QString("  nat load %1").arg(bool(s)));if(s){log(QString("  nat disk %1").arg(Native::importPages(v,s.get(),{Native::pageId(s.get(),0),Native::pageId(s.get(),1)},n)));s.reset();Native::refreshAfterImport(m,v,n);log("  nat ms "+QString::number(t.elapsed()));}}
-            if(a[0]=="pdf"){QElapsedTimer t;t.start();auto r=Native::exportPdf(d,{dir+"/"+a[2],a[1]});log(QString("  nat pdf %1 [%2] pages %3 bytes %4 ms %5").arg(r.ok).arg(r.error).arg(r.pages).arg(r.bytes).arg(t.elapsed()));}
-            if(a[0]=="step"){Native::pushStep(v,n);log(QString("  nat step %1 top %2 redo %3").arg(n).arg(Native::topStep(v,false)).arg(Native::topStep(v,true)));}
-            if(a[0]=="bundle")log(QString("  nat bundled %1").arg(Native::bundleSources(d)));
-            if(a[0]=="top")log(QString("  nat top %1 redo %2").arg(Native::topStep(v,false)).arg(Native::topStep(v,true)));
-            if(a[0]=="source"){auto j=Native::pageJson(Native::page(d,n));auto *s=Native::pdfSource(d,j["pdfSourceId"].toString());log(QString("  nat source %1 bg %2 pdf %3 path %4 pages %5 bundled %6 [%7] map %8 primary %9").arg(n).arg(j["backgroundType"].toInt()).arg(j["pdfPageNumber"].toInt()).arg(s?QFileInfo(s->path).fileName():"-").arg(s?s->pages:0).arg(s?s->bundled:0).arg(s?s->bundledFile:"").arg(s?s->bundledPages.size():0).arg(s?s->primary:0));}
-            if(a[0]=="back"){   // take a page out and put it back 100 wider, with the second page of a PDF behind it
-                auto j=Native::pageJson(Native::page(d,n));auto t=Native::fromPdf("x",dir+"/"+a[2]);log(QString("  nat fromPdf %1").arg(bool(t)));
-                const auto id=Native::adoptSource(d,t.get(),{});t.reset();j["width"]=j["width"].toDouble()+100;j["backgroundType"]=1;j["pdfPageNumber"]=1;j["pdfSourceId"]=id;
-                Native::forgetObjects(v);log(QString("  nat back %1 %2 id %3").arg(Native::removePage(d,n)).arg(Native::restorePage(d,n,j)).arg(id.left(8)));Native::pushStep(v,7);Native::refreshAfterImport(m,v,n);}
-            return gap*3;}
         if(c=="ptr"){   // ptr enter|move|down|drag|up|leave QaA:x,y   fractions of that window's sheet
             static const int hooked=patchImport(L"qwindows.dll","GetPointerType",(void*)ptrType)+patchImport(L"qwindows.dll","GetPointerPenInfo",(void*)ptrInfo)+patchImport(L"qwindows.dll","GetPointerDeviceRects",(void*)ptrRects)+patchImport(L"qwindows.dll","TrackMouseEvent",(void*)trackMouse);
             if(hooked!=4){log("  ERR ptr hooks "+QString::number(hooked));return 1;}

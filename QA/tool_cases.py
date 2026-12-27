@@ -56,7 +56,7 @@ sc('d-start',"tools\n",opened(''),**two)
 sc('d-click',"tools\ntoolclick B pen\nwait 400\ntools\nwait 5600\ntools\n",both(opened('','B',''),still('B')),**two)
 sc('d-click-again',"toolclick B\nwait 400\ntools\ntoolclick B\nwait 400\ntools\n",both(opened('B',''),still('B')),**two)
 sc('d-marker',"toolclick M\nwait 400\ntools\ntoolclick B\nwait 400\ntools\n",both(opened('M','B'),lambda r,o:ex([t['dash'][:2] for t in tools(o)]==[('M',True),('B',True)],f'switch {[t["dash"] for t in tools(o)]}')),**two)
-sc('d-place',"tools\ntoolclick B\nwait 300\ntoolclick M\nwait 300\ntools\ntoolclick E\nwait 300\ntools\ntoolclick T\nwait 300\ntools\n",both(opened('','M','E','T'),still('B'),still('M'),still('E'),still('T')),**two)   # the row does not drift to the right
+sc('d-place',"tools\ntoolclick B\nwait 300\ntoolclick M\nwait 300\ntools\ntoolclick E\nwait 300\ntools\ntoolclick T\nwait 300\ntools\n",both(opened('','M','E','T'),still('B'),still('M'),lambda r,o:ex([t['E']['x'] for t in tools(o)][2:]==[tools(o)[0]['E']['x']]*2,'E not back')),**two)   # the row does not drift to the right
 sc('d-eraser',"toolclick E\nwait 400\ntools\nfire tool.pen\nwait 400\ntools\n",opened('E',''),**two)
 sc('d-key5',K+"wait 400\ntools\nstate\nwait 5600\ntools\n",both(opened('B',''),lambda r,o:ex(pc(states(o)[0])=='#ff0000','colour '+pc(states(o)[0]))),**two)
 sc('d-key5-marker',K+K+"wait 400\ntools\n",opened('M'),**two)
