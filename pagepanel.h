@@ -77,7 +77,7 @@ class Menu final:public QMenu {
         QMenu::paintEvent(e);
         QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
         for(auto *a:actions()){
-            const bool current=a->isChecked();
+            const bool current=a->property("current").toBool();
             if(!current && (a->objectName()!="pd.delete" || !a->isEnabled()))continue;
             const auto r=actionGeometry(a);
             p.setPen(Qt::NoPen);
@@ -132,6 +132,78 @@ struct Clip {
     QStringList ids;
     bool showing=false;
 };
+
+static bool pastePages(QWidget *view,Document *from,const QString &dir,const QStringList &ids,int at){
+    auto *to=Native::document(view);
+    struct Copy {QString file,hash;QSet<int> needed;};
+    QHash<Native::PdfSource*,Copy> copies;
+    auto repeated=view->property("pdRepeatedSources").toStringList();
+    for(const auto &id:ids){
+        const int i=Native::pageIndex(from,id);
+        auto *p=i<0?nullptr:Native::page(from,i);
+        if(!p)continue;
+        const auto page=Native::pageJson(p);
+        if(page.value("backgroundType").toInt()!=1)continue;
+        const auto key=page.value("pdfSourceId").toString();
+        if(from==to){
+            if(!key.isEmpty() && !repeated.contains(key))repeated<<key;
+            continue;
+        }
+        auto *s=const_cast<Native::PdfSource*>(Native::pdfSource(from,key));
+        if(!s)return false;
+        if(QFileInfo(s->path).isFile())continue;
+        const int n=page.value("pdfPageNumber").toInt(-1);
+        if(n<0 || (s->pages>0 && n>=s->pages) || s->bundledPages.value(n,-1)<0)return false;
+        copies[s].needed.insert(n);
+    }
+    auto discard=[&]{for(const auto &c:std::as_const(copies))if(!c.file.isEmpty())QFile::remove(c.file);};
+    for(auto [s,c]:copies.asKeyValueRange()){
+        const auto path=bundledFile(s,dir);
+        if(path.isEmpty()){discard();return false;}
+        int count=s->pages;
+        if(count<=0)for(int n:s->bundledPages.keys())count=qMax(count,n+1);
+        QList<PdfWrite::Page> pages;
+        // The importer keeps original page numbers, even for a sparse mini-PDF.
+        for(int i=0;i<count;++i)pages.append({path,s->bundledPages.value(i,0)});
+        c.file=newPdf({});
+        if(!PdfWrite::write(c.file,pages,false)){discard();return false;}
+    }
+    auto swapSources=[&]{
+        for(auto [s,c]:copies.asKeyValueRange()){
+            s->path.swap(c.file);
+            // Deduplicating by the original hash can reuse a different, incomplete mini-PDF.
+            s->hash.swap(c.hash);
+        }
+    };
+    const auto next=Native::pageId(to,at);
+    swapSources();
+    const bool ok=Native::importPages(view,from,ids,at);
+    swapSources();
+    if(!ok){discard();return false;}
+    if(from==to)view->setProperty("pdRepeatedSources",repeated);
+    bundleSources(view);
+    if(copies.isEmpty())return true;
+    // The importer can skip deleted UUIDs and assigns new source IDs in the destination.
+    QHash<QString,Native::PdfSource*> targets;
+    for(int i=at;i<at+ids.size() && Native::pageId(to,i)!=next;++i){
+        auto *p=Native::page(to,i);
+        if(!p)continue;
+        const auto page=Native::pageJson(p);
+        auto *s=const_cast<Native::PdfSource*>(Native::pdfSource(to,page.value("pdfSourceId").toString()));
+        if(s)targets.insert(s->path,s);
+    }
+    const auto dest=folder(view);
+    for(const auto &c:std::as_const(copies)){
+        auto *s=targets.value(c.file);
+        if(!s)continue;
+        if(std::all_of(c.needed.begin(),c.needed.end(),[s](int n){return bundled(s,n);}))QFile::remove(c.file);
+        else if(!dest.isEmpty()){
+            const auto local=QDir(dest).filePath(QFileInfo(c.file).fileName());
+            if(QFile::rename(c.file,local))s->path=local;
+        }
+    }
+    return true;
+}
 
 class PageMarks final:public QWidget {
     Q_OBJECT
@@ -195,8 +267,7 @@ class PageMarks final:public QWidget {
     QString pasteText()const{return QString("粘贴 %1 页到第 %2 页后面").arg(clip.ids.size()).arg(current+1);}
     void copyPages(const QList<int> &rows){
         if(!valid() || rows.isEmpty())return;
-        auto *idx=NotebookIndex::of(window());
-        clip={view,Notebook::read(idx?idx->folder(view):QString()),{},true};
+        clip={view,Notebook::read(folder(view)),{},true};
         for(int i:rows)clip.ids<<ids[i];
         if(multi)mode(false);
         syncClip();
@@ -212,7 +283,7 @@ class PageMarks final:public QWidget {
         const int before=total();
         const QPersistentModelIndex first=index(0);
         clip.showing=false;
-        if(!doc || !Native::importPages(view,doc,clip.ids,at)){
+        if(!doc || !pastePages(view,doc,source?folder(source):clip.book.path,clip.ids,at)){
             clip={};toast(window(),"原来的页找不到了，没有粘贴",2300);
         }else{
             view->setProperty("pdImported",true);
@@ -221,6 +292,16 @@ class PageMarks final:public QWidget {
             toast(window(),QString("已粘贴 %1 页 · 按第 2 键撤销").arg(total()-before),2300);
         }
         syncClip();
+    }
+    void turnSelected(){
+        if(!valid())return;
+        const auto rows=selected();
+        if(rows.isEmpty())return;
+        turnPages(view,rows);
+        if(!multi)mode(true);
+        QBitArray pages(total());
+        for(int i:rows)pages.setBit(i);
+        choose(pages);
     }
     void removePages(const QList<int> &rows){
         if(!valid() || rows.isEmpty())return;
@@ -370,7 +451,7 @@ class PageMarks final:public QWidget {
         }else if(anchor==filter){
             auto *a=add("everything","全部页面",[this]{filterBy(false);});
             auto *b=add("favourites","只看收藏",[this]{filterBy(true);});
-            (favourites?b:a)->setCheckable(true);(favourites?b:a)->setChecked(true);
+            (favourites?b:a)->setProperty("current",true);   // checkable would indent the other one
         }else{
             const auto rows=multi?selected():QList<int>{row};
             markAction=add("mark","收藏",[this,rows]{bookmark(rows,!unmark);},false);
@@ -481,7 +562,7 @@ class PageMarks final:public QWidget {
         count=new QLabel(head);count->setObjectName("PenDotPages.count");count->setAlignment(Qt::AlignCenter);
         done=button(head,"done","完成",Pages::None,[this]{mode(false);});
         actions<<button(tools,"copy","复制",Pages::Copy,[this]{copyPages(selected());})
-               <<button(tools,"turn","旋转",Pages::Rotate,[this]{if(valid())turnPages(view,selected());})
+               <<button(tools,"turn","旋转",Pages::Rotate,[this]{turnSelected();})
                <<button(tools,"export","导出",Pages::Export,[this]{exportPages(selected());})
                <<button(tools,"other","更多",Pages::More,[this]{menu(actions.last());});
         paste=button(card,"paste","粘贴",Pages::Paste,[this]{insert(current+1);});
