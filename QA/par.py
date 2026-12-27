@@ -13,7 +13,7 @@ while todo or live:
         n=next((n for n in todo if (night if isinstance(S[n],dict) and S[n].get('dark') else slots)),None)
         if n is None: break
         todo.remove(n);v=S[n];v=dict(script=v) if isinstance(v,str) else dict(v)
-        v.pop('check',None);v.update(slot=(night if v.pop('dark',False) else slots).pop(0),name=n);sl=v['slot']
+        v.pop('check',None);v.pop('ends',None);v.update(slot=(night if v.pop('dark',False) else slots).pop(0),name=n);sl=v['slot']
         f=tempfile.TemporaryFile()   # a pipe would fill up with a long log and hang
         p=subprocess.Popen([sys.executable,'-c',one],stdin=subprocess.PIPE,stdout=f,stderr=subprocess.STDOUT);p.stdin.write(json.dumps(v).encode());p.stdin.close();live[n]=(p,sl,f)
     for n,(p,sl,f) in list(live.items()):
@@ -27,7 +27,7 @@ for n in S:
     if isinstance(v,dict) and v.get('check'):
         try: bad=v['check'](Q/'runs'/n,o) or []
         except Exception as ex: bad=['check error '+repr(ex)]
-    if not o.startswith('ok'): bad.append('run ended: '+o.split('\n')[0])
+    if not o.startswith(v.get('ends','ok') if isinstance(v,dict) else 'ok'): bad.append('run ended: '+o.split('\n')[0])
     print('NOTE' if 'note' in bad and not any(re.match('ERR|FAIL|ABORT|run ended',b) for b in bad) else 'PASS' if not bad else 'FAIL',n,o.split('\n')[0])
     for b in bad: print('     -',b)
     if '-v' in sys.argv or (bad and '-l' in sys.argv): print(o)

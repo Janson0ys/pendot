@@ -7,6 +7,8 @@ B="nonative\npagepanel\nfire zoom.fit_width\nwait 300\nsnap start\n"
 BAR="emit PagePanelActionBar addPdfPagesClicked\nwait 300\n";PICK="@file handout.pdf\n"
 def GO(where): return f"hit PenDotInsertPdf.{where}\nwait 900\n"
 def IN(where,file='handout.pdf'): return BAR+f"@file {file}\n"+GO(where)
+def wide(r,o):   # as wide as the thumbnails: one column, or both
+    return sum((ex(abs(t["button"][0]+t["button"][2]/2-(t["list"][0]+t["list"][2]/2))<14 and t["button"][2]<=t["list"][2]-20,f"not in line {t}") for t in th(o)),[])
 END="wait 200\nstate\nthumbs\nnative\nsnap end\n"
 def doc(r,tag,book='QaA'): return json.loads((r/('snap-'+tag)/(book+'.snb')/'document.json').read_text('utf8'))
 def order(r,tag='end',book='QaA'):
@@ -35,7 +37,7 @@ def th(o): return [dict(rows=int(m[1]),now=int(m[2]),end=int(m[3]),list=[*map(in
 def under(t):   # the button is whole, inside the panel and below the last thumbnail
     b,p=t['button'],t['panel']
     if isinstance(b,str): return ['button '+b]
-    return ex(b[0]>=p[0] and b[0]+b[2]<=p[0]+p[2] and b[1]>=p[1] and b[1]+b[3]<=p[1]+p[3],f'outside the panel {b} in {p}')+ex(b[3]>=36,f'too low {b}')+ex(t['at']<t['max'] or b[1]>t['end'],f'covers the last thumbnail: button {b}, thumbnails end at {t["end"]}')
+    return ex(b[0]>=p[0] and b[0]+b[2]<=p[0]+p[2] and b[1]>=p[1] and b[1]+b[3]<=p[1]+p[3],f'outside the panel {b} in {p}')+ex(b[3]>=36,f'too low {b}')+ex(abs(b[1]-t['end']-5)<=4 or p[1]+p[3]-b[1]-b[3]<=14,f'neither under the last page nor at the bottom: {b}, thumbnails end at {t["end"]}')+ex(t['at']<t['max'] or b[1]>t['end'],f'covers the last thumbnail: button {b}, thumbnails end at {t["end"]}')
 def allunder(r,o): return sum((under(t) for t in th(o)),[]) or ex(bool(th(o)),'nothing measured')
 OWN=lambda n:' '.join(['1 2 3']+['-']*n)
 # add a page
@@ -92,3 +94,20 @@ sc('no-canvas',"fire file.new_edgeless\nwait 900\nstate\nfiledrop .6,.5 handout.
 sc('no-broken',BAR+"@file QaA.snb/document.json\nwait 500\nstate\n"+END,both(is_('1 2 3',copies=0),said('打不开'),quiet),base=B)
 sc('again-same',"page 2\n"+IN('after')+"page 0\n"+IN('after')+END,is_('1 P1 P2 P3 2 3 P1 P2 P3',copies=1),base=B)
 sc('move-away',"page 0\n"+IN('after')+"snap mid\n@disk handout.pdf -> gone.pdf\nwait 200\nfire file.save\nwait 400\n"+END,both(is_('1 P1 P2 P3 2 3',copies=1),lambda r,o:ex(doc(r,'end')['pdf_sources'][0]['relative_path']==pdfs(r)[0],f"{doc(r,'end')['pdf_sources']}")),base=B)
+# the way it is mostly used: the page list closed
+C="nonative\nfire zoom.fit_width\nwait 300\nsnap start\n";O="fire file.open_pdf\nwait 300\n"
+sc('shut-after',"page 1\n"+O+PICK+"insertbox\n"+GO('after')+END,both(is_('1 2 P1 P2 P3 3',copies=1),shows('第 2 页后面'),quiet),base=C)
+sc('shut-front',"page 2\n"+O+PICK+GO('front')+END,both(is_('P1 P2 P3 1 2 3',copies=1),quiet),base=C)
+sc('shut-back',"page 1\n"+O+PICK+GO('back')+END,both(is_('1 2 3 P1 P2 P3',copies=1),quiet),base=C)
+sc('shut-undo',"page 2\n"+O+PICK+GO('after')+"page 0\nkey F8 cs\nwait 400\n"+UN+END,is_('1 - 2 3 P1 P2 P3'),base=C)
+sc('shut-tab',"open QaB.snb\nwait 900\nsnap start\npage 1\n"+O+PICK+"insertbox\n"+GO('after')+END,both(is_('1 2 3'),is_('1 2 P1 P2 P3 3',book='QaB',copies=1)),base=C,**two)
+# side bar widths, a new note, two windows, long names, another note opened from outside meanwhile
+PAINT="grab a\nwait 150\n"   # an unseen window is only painted for a picture, and the button follows what is painted
+sc('add-wide',"".join(f"sidewidth {w}\nwait 300\n{PAINT}thumbs\n" for w in (180,330,470,200))+"sidewidth 470\nwait 400\n"+ADD.format('mouse',8)+PAINT+"thumbs\n"+END,both(is_(OWN(8)),allunder,wide),base=B)
+sc('pdf-unsaved',"fire file.new_paged\nwait 900\n"+O+PICK+GO('after')+"state\nthumbs\n",lambda r,o:noerr(o)+said('已插入 3 页')(r,o)+ex(th(o)[-1]['rows']==4,f'{th(o)}'),base=B)
+sc('pdf-windows',O2+tear('QaB',GL)+"snap start\n"+O+PICK+GO('front')+"snap mid\nuse QaA\nwait 300\n"+O+PICK+"insertbox\n"+GO('back')+"wait 200\nwindows\nsnap end\n",both(is_('1 2 3 P1 P2 P3',copies=1),is_('P1 P2 P3 1 2 3','mid','QaB',copies=1)),base=C,**two)
+LONG='ELEC2134_2026_Week05_Transient_Circuits_Lecture_Notes_Annotated_Final_Version.pdf'
+sc('pdf-long',"@disk handout.pdf -> "+LONG+"\n"+O+"@file "+LONG+"\ninsertbox\ngrab a\n"+GO('after')+END,both(is_('1 P1 P2 P3 2 3'),shows('ELEC2134','.pdf')),base=B)
+sc('pdf-meanwhile',"page 0\n"+O+PICK+"open QaB.snb\nwait 900\n"+GO('after')+"wait 300\nstate\nsnap end\n",is_('1 P1 P2 P3 2 3',copies=1),base=B,**two)
+sc('pdf-twice',"page 0\n"+O+"fire file.open_pdf\nemit PagePanelActionBar addPdfPagesClicked\nwait 300\n"+PICK+"insertbox\n"+GO('cancel')+"insertbox\n"+END,both(is_('1 2 3',copies=0),lambda r,o:ex(box(o)[-1].startswith('none'),'a second dialog')),base=B)
+sc('add-scroll',ADD.format('mouse',9)+"wait 700\nthumbs\ngrab a\n"+END,both(is_(OWN(9)),lambda r,o:ex(th(o)[0]['at']==th(o)[0]['max']>0,f'list jumped away {th(o)[0]}')),base=B)

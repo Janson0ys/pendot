@@ -400,7 +400,7 @@ struct Changes {
         if(found.isEmpty())found=resolvePdf(dest,abs,rel,main);
         if(found.isEmpty())return;
         QString file=remap(found,moves);
-        if(duplicating&&!(main&&same(found,src+"/source.pdf")))file=found;
+        if(duplicating&&!within(found,src))file=found;
         if(adopting&&!within(found,src)){
             QString local=main?"source.pdf":"source-"+uuid()+".pdf";
             for(const auto &c:copies)if(same(c.from,found)&&same(parent(c.to),dest)){

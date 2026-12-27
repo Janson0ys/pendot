@@ -314,6 +314,9 @@ class Probe final:public QObject{
             return gap*4;}
         if(c=="focusname"){for(auto *w:QApplication::allWidgets())if(w->objectName()==a[0]&&w->isVisible()){w->setFocus();return gap;}log("  ERR no "+a[0]);return gap;}
         if(c=="movepage"){for(auto *w:m->findChildren<QWidget*>())if(w->inherits("PagePanel"))QMetaObject::invokeMethod(w,"pageDropped",Qt::DirectConnection,Q_ARG(int,a[0].toInt()),Q_ARG(int,a[1].toInt()));return gap;}   // a thumbnail dragged to another place
+        if(c=="sidewidth"){for(auto *x:m->findChildren<QSplitter*>())if(x->count()>1&&x->widget(0)->inherits("LeftSidebarContainer")){x->setSizes({a[0].toInt(),x->width()-a[0].toInt()});return gap*5;}
+            for(auto *w:m->findChildren<QWidget*>())if(w->inherits("LeftSidebarContainer"))if(auto *x=qobject_cast<QSplitter*>(w->parentWidget())){auto l=x->sizes();const int i=x->indexOf(w);l[i==0?1:0]+=l[i]-a[0].toInt();l[i]=a[0].toInt();x->setSizes(l);return gap*5;}
+            log("  ERR no side bar");return gap;}
         if(c=="insertbox"){   // what the insert dialog shows
             auto *d=QApplication::activeModalWidget();if(!d||d->objectName()!="PenDotInsertPdf"){log(QString("  box none ")+(d?d->metaObject()->className():""));return 1;}
             QStringList s;for(auto *x:d->findChildren<QLabel*>())if(x->isVisible()&&!x->text().isEmpty())s<<x->text();
@@ -345,6 +348,14 @@ class Probe final:public QObject{
         if(c=="closewin"){QTimer::singleShot(0,m,&QWidget::close);return gap*4;}
         log("  ERR unknown "+c);return 1;
     }
+    int late=0;
+    static bool ready(const QString &l){   // a dialog comes later on a busy computer
+        auto *d=QApplication::activeModalWidget();
+        if(l.startsWith("@file ")||l.startsWith("dialogtext "))return d&&d->findChild<QLineEdit*>("fileNameEdit");
+        if(l=="insertbox")return d&&d->objectName()=="PenDotInsertPdf";
+        if(l.startsWith("hit "))for(auto *w:QApplication::allWidgets())if(w->objectName()==l.mid(4)&&w->isVisible())return true;
+        return !l.startsWith("hit ");
+    }
 private slots:
     void moved(QPointF p){pans[static_cast<QWidget*>(sender())]=p;}
     void step(){
@@ -359,6 +370,8 @@ private slots:
         if(at>=lines.size()){log("DONE");return;}
         const QString l=lines[at++].trimmed();
         if(l.isEmpty()||l.startsWith('#')){step();return;}
+        if(!ready(l)&&late<30){--at;++late;QTimer::singleShot(100,this,&Probe::step);return;}
+        late=0;
         log("> "+l);
         QTimer::singleShot(0,this,[this,l]{int w=run(l);QTimer::singleShot(qMax(1,w),this,&Probe::step);});
     }

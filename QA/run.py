@@ -87,7 +87,9 @@ def run(slot,name,script,books=('QaA',),plug=None,timeout=75,prefs=None,env=None
         if k.WaitForSingleObject(pi.p,0)==0:
             c=W.DWORD();k.GetExitCodeProcess(pi.p,C.byref(c));end='EXIT %x'%c.value;break
         if log.exists() and log.read_text('utf8','replace').rstrip().endswith('DONE'):end='ok';break
-    k.TerminateProcess(pi.p,0);k.WaitForSingleObject(pi.p,3000)
+    # On a busy computer this takes seconds, and the next run in this slot would find "one is open already" and quit.
+    t1=time.time();k.TerminateProcess(pi.p,0);gone=k.WaitForSingleObject(pi.p,30000)==0
+    if time.time()-t1>2 or not gone: end+=f' (gone after {time.time()-t1:.1f} s)' if gone else ' (still there)'
     return end,round(time.time()-t,1),(log.read_text('utf8','replace') if log.exists() else '')
 if __name__=='__main__':
     sys.stdout.reconfigure(encoding='utf8')

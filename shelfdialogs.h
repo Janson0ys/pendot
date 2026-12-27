@@ -159,8 +159,10 @@ public:
     using QComboBox::QComboBox;
 };
 
-class Dialog final:public QDialog {
+class Dialog:public QDialog {
+protected:
     QLabel *reason=nullptr;
+private:
     std::unique_ptr<Veil> veil;
     void theme(){
         const auto c=Colors::current();
@@ -233,8 +235,8 @@ public:
         reason=label({});reason->setProperty("warning",true);reason->hide();
         connect(name,&QLineEdit::textChanged,reason,&QWidget::hide);
     }
-    QPushButton *button(QString suffix,QString text){
-        auto *b=new QPushButton(text,this);
+    template<class Button=QPushButton> Button *button(QString suffix,QString text){
+        auto *b=new Button(text,this);
         b->setObjectName(objectName()+'.'+suffix);b->setAccessibleName(text);
         b->setFixedHeight(36);b->setAutoDefault(false);
         return b;

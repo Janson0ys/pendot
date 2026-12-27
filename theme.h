@@ -24,18 +24,21 @@ struct Look {
     bool dark()const{return bar.lightness()<128;}
 };
 
-class MergeButton final:public QPushButton {
-    QPointer<QPushButton> sample;
+static QPixmap tintedSvg(QByteArray svg,const QColor &color,QSize size,qreal dpr){
+    svg.replace("#000000",color.name().toLatin1());
+    QBuffer buffer(&svg);
+    buffer.open(QIODevice::ReadOnly);
+    QImageReader reader(&buffer,"svg");
+    reader.setScaledSize(size*dpr);
+    auto image=reader.read();
+    image.setDevicePixelRatio(dpr);
+    return QPixmap::fromImage(image);
+}
+
+class PenButton:public QPushButton {
     bool penDown=false;
     QElapsedTimer penUp;
-    void paintEvent(QPaintEvent *e)override{
-        if(!sample){QPushButton::paintEvent(e);return;}
-        // Match the host's ActionButton stylesheet, with our own icon and input state.
-        QStyleOptionButton opt;
-        initStyleOption(&opt);
-        QPainter p(this);
-        sample->style()->drawControl(QStyle::CE_PushButton,&opt,&p,sample);
-    }
+protected:
     bool event(QEvent *e)override{
         const auto t=e->type();
         if(t==QEvent::TabletPress || t==QEvent::TabletMove || t==QEvent::TabletRelease){
@@ -59,7 +62,21 @@ class MergeButton final:public QPushButton {
         return QPushButton::event(e);
     }
 public:
-    explicit MergeButton(QPushButton *like):QPushButton(like->parentWidget()),sample(like){
+    using QPushButton::QPushButton;
+};
+
+class MergeButton final:public PenButton {
+    QPointer<QPushButton> sample;
+    void paintEvent(QPaintEvent *e)override{
+        if(!sample){QPushButton::paintEvent(e);return;}
+        // Match the host's ActionButton stylesheet, with our own icon and input state.
+        QStyleOptionButton opt;
+        initStyleOption(&opt);
+        QPainter p(this);
+        sample->style()->drawControl(QStyle::CE_PushButton,&opt,&p,sample);
+    }
+public:
+    explicit MergeButton(QPushButton *like):PenButton(like->parentWidget()),sample(like){
         setObjectName("PenDotMerge");
         setToolTip(QStringLiteral("合成一个窗口"));
         setAccessibleName(toolTip());
@@ -82,15 +99,8 @@ public:
   <line x1="18.5" y1="12" x2="14" y2="12" />
   <path d="M16.5 9.5L14 12L16.5 14.5" />
 </svg>)svg";
-        if(dark)svg.replace("#000000","#FFFFFF");
-        const auto dpr=button->devicePixelRatioF();
-        QBuffer buffer(&svg);
-        buffer.open(QIODevice::ReadOnly);
-        QImageReader reader(&buffer,"svg");
-        reader.setScaledSize(button->iconSize()*dpr);
-        auto image=reader.read();
-        image.setDevicePixelRatio(dpr);
-        button->setIcon(QIcon(QPixmap::fromImage(image)));
+        auto image=tintedSvg(svg,dark?Qt::white:Qt::black,button->iconSize(),button->devicePixelRatioF());
+        button->setIcon(QIcon(image));
         button->setText(image.isNull()?QStringLiteral("合"):QString());
     }
 };

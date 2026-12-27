@@ -98,6 +98,9 @@ PDFIN="nonative\n@tap PenDotShelf.import\n@choose PDF…\n@file handout.pdf\n"
 sh('sh-pdf',PDFIN+"wait 700\nwindows\ngrab a\n"+DRAW+SAVE+OPEN+drag('note:handout','folder:电路')+"@tap folder:电路\n@grab b\n@tap note:handout\nwait 900\nwindows\ngrab c\n",opened('QaA|*handout'),disk(*DISK,'电路/handout.snb'),pdfok('lib/电路/handout'),doc('lib/电路/handout',lambda m:len(m['page_order'])==3),lambda r,o:ex((r/'handout.pdf').exists(),'the original PDF is gone'))
 sh('sh-pdf-drop',"@tap folder:数学\n@drop handout.pdf\nwait 700\nwindows\n",opened('QaA|*handout'),pdfok('lib/数学/handout'))
 sh('sh-pdf-nav',"@tap PenDotShelf.nav.pdf\n@items\n@grab a\n",items(['note:讲义']),lib={**L,'电路/讲义':dict(pdf=1)})
+# Closing with a PDF cover drawn: the PDF reader has to be gone before the process ends, or it crashes there.
+for n,then in dict(shelf='',back='@tap PenDotShelf.back\nwait 500\n',note='@tap note:讲义\nwait 900\n').items():
+    sh('sh-quit-'+n,"@tap folder:电路\nwait 1200\n@items\n"+then+"quit\nwait 9000\n",last(['note:讲义','note:讲义二']),lib={'电路/讲义':dict(pdf=1),'电路/讲义二':dict(pdf=1)},ends='EXIT 0')
 sh('sh-pdf-folder',drag('folder:电路','folder:数学')+"@tap folder:数学\n@tap folder:电路\n@tap note:讲义\nwait 900\ngrab a\n",pdfok('lib/数学/电路/讲义'),lib={**L,'电路/讲义':dict(pdf=1)})
 # stars, sorting, choosing several
 sh('sh-star',pick('note:清单','收藏')+"@tap PenDotShelf.nav.starred\n@items\n@grab a\n@tap star:清单\nwait 200\n@items\n",items(['note:清单'],[]))

@@ -154,7 +154,12 @@ public:
     }
     ~Reader(){
         document.Reset();factory.Reset();
-        if(initialized)uninit();
+        if(!initialized)return;
+        // Its Direct3D device must go while Direct3D is still whole: left to the last moments of the process, it crashes.
+        // The reader lets go of its last objects a few milliseconds late, so ask until it is out.
+        if(auto unload=com.resolve<decltype(&CoFreeUnusedLibrariesEx)>("CoFreeUnusedLibrariesEx"))
+            for(QDeadlineTimer limit(1000);GetModuleHandleW(L"Windows.Data.Pdf.dll")&&!limit.hasExpired();Sleep(5))unload(0,0);
+        uninit();
     }
     QList<QSizeF> sizes(const QString &file){
         if(!open(file))return {};

@@ -194,6 +194,11 @@ public:
         for(const auto &e:entries)if(e.view==v)return book.matchesBundle(e.book);
         return false;
     }
+    QString folder(QWidget *v)const{
+        for(const auto &e:entries)if(e.view==v && e.book.validBundle &&
+            e.book.matchesBundle(Notebook::read(e.book.path)))return e.book.path;
+        return {};
+    }
     bool save(QWidget *v,Notebook &book){
         if(saving || !selectPaper(v))return false;
         for(auto it=entries.cbegin();it!=entries.cend();++it)if(it->view==v){

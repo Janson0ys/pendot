@@ -431,8 +431,11 @@ public:
 #include "transfer.h"
 #include "tabdrag.h"
 #include "shelf.h"
+#include "addpage.h"
+#include "insertpdf.h"
 class Watcher final : public QObject {
     Board board;
+    PageActions pages;
 public:
     Watcher() {
         QCoreApplication::instance()->installEventFilter(this);
@@ -443,14 +446,18 @@ public:
     bool eventFilter(QObject *obj,QEvent *e) override {
         if(e->type()==QEvent::Hide || e->type()==QEvent::Destroy || e->type()==QEvent::WinIdChange)
             windowMove().windowGone(obj);
-        if(WindowRouter::watch(obj,e))return true;
+        if(pages.watch(obj,e) || WindowRouter::watch(obj,e))return true;
         Theme::watch(obj,e);
         if(e->type()==QEvent::Show && obj->isWidgetType() && obj->inherits("Launcher"))
             Shelf::install(static_cast<QWidget*>(obj));
         if (TabDrag::filter(e)||DrawBar::escape(obj,e)||handleSideKey(obj,e)||board.handle(obj,e))return true;
         if(e->type()==QEvent::Show && obj->isWidgetType() && obj->inherits("MainWindow")) {
             auto *w=static_cast<QWidget*>(obj);
-            if(!w->findChild<QObject*>("PenDotWindowMemory",Qt::FindDirectChildrenOnly))new WindowMemory(w);
+            if(!w->findChild<QObject*>("PenDotWindowMemory",Qt::FindDirectChildrenOnly)){
+                new WindowMemory(w);
+                AddPage::install(w);
+                pages.install(w);
+            }
             installSwitch(w);
             TabDrag::install(w);
         }
@@ -460,7 +467,7 @@ public:
             if (obj->isWidgetType() && obj->inherits("DocumentViewport")) {
                 auto *v=static_cast<QWidget*>(obj);
                 auto *s=v->findChild<Sheet*>("PenDotSheet",Qt::FindDirectChildrenOnly);
-                if (!s) s=new Sheet(v);
+                if (!s) {s=new Sheet(v);pages.attach(v);}
                 if (e->type()==QEvent::Show) {s->shown();attachView(v);}
             }
         } else if (e->type()==QEvent::Enter && obj->isWidgetType() && !obj->inherits("DocumentViewport")) {

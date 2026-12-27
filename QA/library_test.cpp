@@ -571,6 +571,16 @@ void pdfs(){
     const auto adopted=success(lib.adopt({external},"target"));
     CHECK(!QFile::exists(external)&&QFile::exists(source)&&readFile(adopted+"/source.pdf")==readFile(source));
     CHECK(json(adopted+doc)["pdf_path"]==adopted+"/source.pdf"&&json(adopted+doc)["pdf_relative_path"]=="source.pdf");
+    // A PDF put into an open note goes with each copy of the note.
+    CHECK(QFile::copy(source,path+"/source-inner.pdf"));
+    auto more=json(path+doc);
+    auto list=more["pdf_sources"].toArray();
+    list<<QJsonObject{{"id","inner"},{"path",path+"/source-inner.pdf"},{"relative_path","source-inner.pdf"}};
+    more["pdf_sources"]=list;
+    writeJson(path+doc,more);
+    const auto twin=success(lib.duplicate(path));
+    const auto inner=json(twin+doc)["pdf_sources"].toArray().last().toObject();
+    CHECK(QFile::exists(twin+"/source-inner.pdf")&&inner["path"]==twin+"/source-inner.pdf"&&inner["relative_path"]=="source-inner.pdf");
 }
 void readOnlyPdf(){
     const auto source=absolute("原稿.pdf");
