@@ -2,7 +2,7 @@
 
 用户原话：「我希望你的那个侧边栏做的稍微功能多一点（参考 GoodNotes）。它可以选中标注收藏，左上角有 3 个点，点开会出现一个 select pages，这个一定要有。多选完之后可以进行 copy，或者说 rotate，或者说 export，或者说其他的方式。然后它可以在这个页面内进行粘贴，或者可以到另一个笔记本把这几页粘贴复制到另一边去。然后你这个动效也稍微做一点点。」
 
-规则由 Claude 定，样子由 Antigravity 定（`design/sidebar/设计说明.md` 第一、三、四节，画面稿 `design/sidebar/sidebar.html` 里可以点，参考截图在 `design/sidebar/ref/`）。两边不一致时按这张任务单。SpeedyNote 是闭着用的程序，插件从外面调它；它这一版的源码放在 `build/sn-source/`，只读参考。
+规则由 Claude 定，样子由 Antigravity 定（`design/sidebar/设计说明.md` 第一、三、四节，画面稿 `design/sidebar/sidebar.html` 里可以点，参考截图没有放进仓库）。两边不一致时按这张任务单。SpeedyNote 是闭着用的程序，插件从外面调它；它这一版的源码放在 `build/sn-source/`，只读参考。
 
 ## 现成的，直接用，不改
 

@@ -43,7 +43,7 @@
 ```
 python -X utf8 build.py             # 编译到 build\
 python -X utf8 build.py --install   # 换上新插件，并重做启动器
-python -X utf8 build.py --pack 0.1  # 打成别人能下载的压缩包
+python -X utf8 build.py --pack 0.2  # 打成别人能下载的压缩包
 ```
 
 启动器只认和它一起做出来的那个插件，所以两个要一起换。自动测试的跑法见 [QA/说明.md](QA/说明.md)。
