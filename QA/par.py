@@ -1,5 +1,5 @@
 """par.py <scenarios.py>: run a dict S of scenarios, each in its own process, 6 at a time."""
-import re,sys,subprocess,pathlib,time,json,runpy
+import re,sys,subprocess,pathlib,time,json,runpy,tempfile
 Q=pathlib.Path(__file__).resolve().parent;sys.stdout.reconfigure(encoding='utf8')
 if len(sys.argv)<2 or not sys.argv[1].endswith('.py'):sys.argv.insert(1,str(Q/'cases.py'))
 ns=runpy.run_path(sys.argv[1]);S=ns['S'];a2=[a for a in sys.argv[2:] if a[0]!='-'];only=a2[0].split(',') if a2 else None
@@ -14,10 +14,11 @@ while todo or live:
         if n is None: break
         todo.remove(n);v=S[n];v=dict(script=v) if isinstance(v,str) else dict(v)
         v.pop('check',None);v.update(slot=(night if v.pop('dark',False) else slots).pop(0),name=n);sl=v['slot']
-        p=subprocess.Popen([sys.executable,'-c',one],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT);p.stdin.write(json.dumps(v).encode());p.stdin.close();live[n]=(p,sl)
-    for n,(p,sl) in list(live.items()):
+        f=tempfile.TemporaryFile()   # a pipe would fill up with a long log and hang
+        p=subprocess.Popen([sys.executable,'-c',one],stdin=subprocess.PIPE,stdout=f,stderr=subprocess.STDOUT);p.stdin.write(json.dumps(v).encode());p.stdin.close();live[n]=(p,sl,f)
+    for n,(p,sl,f) in list(live.items()):
         if p.poll() is not None:
-            out[n]=p.stdout.read().decode('utf8','replace');(night if sl==7 else slots).append(sl);del live[n]
+            f.seek(0);out[n]=f.read().decode('utf8','replace');(night if sl==7 else slots).append(sl);del live[n]
     time.sleep(.1)
 quiet='-q' in sys.argv
 for n in S:

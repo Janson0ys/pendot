@@ -1,0 +1,2219 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>圆点版 · 加一页与插入 PDF 设计稿（1:1 逻辑像素）</title>
+<style>
+  :root {
+    --font: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+
+    /* 展示画布（中立冷灰，避免抢戏） */
+    --board-bg: #ECEEF2;
+    --board-card: #F8F9FB;
+    --board-line: #D4D8DF;
+    --board-text: #1B1B1B;
+    --board-sub: #5A6068;
+
+    /* 亮色 Design Tokens（与 DESIGN.md / shelfdialogs.h 一致） */
+    --l-bg: #F4F5F7;
+    --l-side: #EAECEF;
+    --l-card: #FFFFFF;
+    --l-line: #D9DCE1;
+    --l-frame: #C9CCD1;
+    --l-divider: #E4E6EA;
+    --l-text: #1B1B1B;
+    --l-sub: #5A6068;
+    --l-quiet: #43484F;
+    --l-placeholder: #8A9099;
+    --l-hover: #E6E8EB;
+    --l-pressed: #D9DCE1;
+    --l-accent: #1A73E8;
+    --l-warn: #B3372B;
+    --l-panel-bg: #F5F5F5;
+
+    /* 深色 Design Tokens（与 DESIGN.md / shelfdialogs.h 一致） */
+    --d-bg: #1E1F22;
+    --d-side: #17181A;
+    --d-card: #2B2C2F;
+    --d-line: #3A3C40;
+    --d-frame: #4D4D4D;
+    --d-text: #ECECEC;
+    --d-sub: #A4A9B0;
+    --d-quiet: #B4B8BE;
+    --d-placeholder: #7C828B;
+    --d-hover: #35373B;
+    --d-pressed: #222427;
+    --d-accent: #8AB4F8;
+    --d-accent-solid: #1A73E8;
+    --d-warn: #F2958B;
+    --d-panel-bg: #2A2E32;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    background: var(--board-bg);
+    color: var(--board-text);
+    font-family: var(--font);
+    font-size: 14px;
+    line-height: 1.4;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .sheet {
+    max-width: 1360px;
+    margin: 0 auto;
+    padding: 32px 32px 64px 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 40px;
+  }
+
+  /* 画板标题与分区标题（只用 12/13/14/16 字号） */
+  .sheet-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--board-line);
+  }
+
+  .sheet-title {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--board-text);
+  }
+
+  .sheet-meta {
+    font-size: 12px;
+    color: var(--board-sub);
+  }
+
+  .section {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .section-head {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+  }
+
+  .section-title {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--board-text);
+  }
+
+  .section-note {
+    font-size: 12px;
+    color: var(--board-sub);
+  }
+
+  .row-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 24px;
+  }
+
+  .specimen {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .spec-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--board-sub);
+  }
+
+  /* =========================================================================
+     一、写字窗口压暗背景舞台（用于展示对话框居中与压暗遮罩）
+     ========================================================================= */
+  .window-stage {
+    position: relative;
+    width: 608px;
+    height: 448px;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid var(--board-line);
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+  }
+
+  .window-stage.light {
+    background: #FFFFFF;
+  }
+
+  .window-stage.dark {
+    background: #232528;
+    border-color: #3A3C40;
+  }
+
+  .mock-topbar {
+    height: 36px;
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .window-stage.light .mock-topbar {
+    background: #D9DCE1;
+    border-bottom: 1px solid #C9CCD1;
+  }
+
+  .window-stage.dark .mock-topbar {
+    background: #141517;
+    border-bottom: 1px solid #3A3C40;
+  }
+
+  .mock-tab {
+    height: 26px;
+    padding: 0 12px;
+    border-radius: 6px 6px 0 0;
+    display: flex;
+    align-items: center;
+    font-size: 12px;
+    margin-top: 10px;
+  }
+
+  .window-stage.light .mock-tab {
+    background: #F3F3F3;
+    color: #1B1B1B;
+  }
+
+  .window-stage.dark .mock-tab {
+    background: #2D2D2D;
+    color: #ECECEC;
+  }
+
+  .mock-toolbar {
+    height: 40px;
+    display: flex;
+    align-items: center;
+    padding: 0 16px;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+
+  .window-stage.light .mock-toolbar {
+    background: #F3F3F3;
+    border-bottom: 1px solid #D9DCE1;
+  }
+
+  .window-stage.dark .mock-toolbar {
+    background: #2D2D2D;
+    border-bottom: 1px solid #3A3C40;
+  }
+
+  .mock-tool-dot {
+    width: 18px;
+    height: 18px;
+    border-radius: 4px;
+  }
+
+  .window-stage.light .mock-tool-dot {
+    background: #C9CCD1;
+  }
+
+  .window-stage.dark .mock-tool-dot {
+    background: #4D4D4D;
+  }
+
+  .mock-workspace {
+    flex: 1;
+    display: flex;
+    overflow: hidden;
+  }
+
+  .mock-side {
+    width: 124px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+
+  .window-stage.light .mock-side {
+    background: #F5F5F5;
+    border-right: 1px solid #D9DCE1;
+  }
+
+  .window-stage.dark .mock-side {
+    background: #2A2E32;
+    border-right: 1px solid #3E4349;
+  }
+
+  .mock-mini-page {
+    width: 96px;
+    height: 118px;
+    border-radius: 2px;
+  }
+
+  .window-stage.light .mock-mini-page {
+    background: #FFFFFF;
+    border: 1px solid #D9DCE1;
+  }
+
+  .window-stage.dark .mock-mini-page {
+    background: #36393E;
+    border: 1px solid #4D4D4D;
+  }
+
+  .mock-mini-page.active-light {
+    border: 2px solid #1A73E8;
+  }
+
+  .mock-mini-page.active-dark {
+    border: 2px solid #8AB4F8;
+  }
+
+  .mock-paper-area {
+    flex: 1;
+    padding: 18px 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .window-stage.light .mock-paper-area {
+    background: #FFFFFF;
+  }
+
+  .window-stage.dark .mock-paper-area {
+    background: #25272B;
+  }
+
+  .mock-line {
+    height: 1px;
+    width: 100%;
+  }
+
+  .window-stage.light .mock-line {
+    background: #EAECEF;
+  }
+
+  .window-stage.dark .mock-line {
+    background: #35373B;
+  }
+
+  .veil {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .window-stage.light .veil {
+    background: rgba(0, 0, 0, 0.25);
+  }
+
+  .window-stage.dark .veil {
+    background: rgba(0, 0, 0, 0.47);
+  }
+
+  /* =========================================================================
+     二、「插入 PDF」对话框（严格 448px 宽，1:1 逻辑像素）
+     ========================================================================= */
+  .dialog {
+    width: 448px;
+    padding: 22px 24px 20px 24px;
+    border-radius: 10px;
+    display: flex;
+    flex-direction: column;
+    font-family: var(--font);
+    flex-shrink: 0;
+  }
+
+  .dialog.light {
+    background: var(--l-card);
+    border: 1px solid var(--l-frame);
+    color: var(--l-text);
+  }
+
+  .dialog.dark {
+    background: var(--d-card);
+    border: 1px solid var(--d-frame);
+    color: var(--d-text);
+  }
+
+  .dialog-title {
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 22px;
+    margin-bottom: 12px;
+  }
+
+  /* 文件名 + 总页数 */
+  .file-bar {
+    height: 40px;
+    padding: 0 12px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+
+  .dialog.light .file-bar {
+    background: var(--l-bg);
+    border: 1px solid #E2E5EA;
+  }
+
+  .dialog.dark .file-bar {
+    background: #232427;
+    border: 1px solid var(--d-line);
+  }
+
+  .file-icon {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+    display: block;
+  }
+
+  .dialog.light .file-icon {
+    color: var(--l-sub);
+  }
+
+  .dialog.dark .file-icon {
+    color: var(--d-sub);
+  }
+
+  .file-name {
+    flex: 1;
+    min-width: 0;
+    font-size: 14px;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .file-pages {
+    font-size: 13px;
+    font-weight: 400;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .dialog.light .file-pages {
+    color: var(--l-sub);
+  }
+
+  .dialog.dark .file-pages {
+    color: var(--d-sub);
+  }
+
+  /* 字段标签 */
+  .field-label {
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 18px;
+    margin-bottom: 6px;
+  }
+
+  .dialog.light .field-label {
+    color: var(--l-sub);
+  }
+
+  .dialog.dark .field-label {
+    color: var(--d-sub);
+  }
+
+  .field-label.pos-label {
+    margin-bottom: 8px;
+  }
+
+  /* 页码输入框 */
+  .range-group {
+    margin-bottom: 16px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .range-input {
+    width: 100%;
+    height: 36px;
+    padding: 0 12px;
+    border-radius: 6px;
+    font-family: var(--font);
+    font-size: 14px;
+    outline: none;
+  }
+
+  .dialog.light .range-input {
+    background: var(--l-card);
+    border: 1px solid var(--l-frame);
+    color: var(--l-text);
+  }
+
+  .dialog.light .range-input::placeholder {
+    color: var(--l-placeholder);
+  }
+
+  .dialog.light .range-input:focus,
+  .dialog.light .range-input.is-focus {
+    border-color: var(--l-accent);
+  }
+
+  .dialog.light .range-input.is-error {
+    border-color: var(--l-warn);
+  }
+
+  .dialog.dark .range-input {
+    background: var(--d-card);
+    border: 1px solid var(--d-frame);
+    color: var(--d-text);
+  }
+
+  .dialog.dark .range-input::placeholder {
+    color: var(--d-placeholder);
+  }
+
+  .dialog.dark .range-input:focus,
+  .dialog.dark .range-input.is-focus {
+    border-color: var(--d-accent);
+  }
+
+  .dialog.dark .range-input.is-error {
+    border-color: var(--d-warn);
+  }
+
+  .error-text {
+    margin-top: 6px;
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  .dialog.light .error-text {
+    color: var(--l-warn);
+  }
+
+  .dialog.dark .error-text {
+    color: var(--d-warn);
+  }
+
+  /* 插入位置按钮组 */
+  .pos-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .pos-pair {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .pos-btn {
+    width: 100%;
+    border-radius: 6px;
+    font-family: var(--font);
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+    user-select: none;
+    text-align: left;
+  }
+
+  .pos-btn-primary {
+    height: 48px;
+    padding: 0 14px;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .pos-btn-primary-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .pos-btn-primary-text {
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .current-tag {
+    height: 20px;
+    line-height: 20px;
+    padding: 0 6px;
+    border-radius: 4px;
+    background: #1A73E8;
+    color: #FFFFFF;
+    font-size: 12px;
+    font-weight: 400;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .enter-hint {
+    font-size: 12px;
+    font-weight: 400;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  /* 主按钮：亮色黑底白字，深色反过来 */
+  .dialog.light .pos-btn-primary,
+  .swatch-light .pos-btn-primary {
+    background: #1B1B1B;
+    border: 1px solid #1B1B1B;
+    color: #FFFFFF;
+  }
+
+  .dialog.light .pos-btn-primary .enter-hint,
+  .swatch-light .pos-btn-primary .enter-hint {
+    color: #A4A9B0;
+  }
+
+  .dialog.light .pos-btn-primary:hover,
+  .swatch-light .pos-btn-primary.is-hover {
+    background: #303236;
+    border-color: #303236;
+  }
+
+  .dialog.light .pos-btn-primary:active,
+  .swatch-light .pos-btn-primary.is-pressed {
+    background: #0F1012;
+    border-color: #0F1012;
+  }
+
+  .dialog.dark .pos-btn-primary,
+  .swatch-dark .pos-btn-primary {
+    background: #ECECEC;
+    border: 1px solid #ECECEC;
+    color: #1B1B1B;
+  }
+
+  .dialog.dark .pos-btn-primary .enter-hint,
+  .swatch-dark .pos-btn-primary .enter-hint {
+    color: #5A6068;
+  }
+
+  .dialog.dark .pos-btn-primary:hover,
+  .swatch-dark .pos-btn-primary.is-hover {
+    background: #DCDFE4;
+    border-color: #DCDFE4;
+  }
+
+  .dialog.dark .pos-btn-primary:active,
+  .swatch-dark .pos-btn-primary.is-pressed {
+    background: #C9CDD4;
+    border-color: #C9CDD4;
+  }
+
+  /* 次按钮：最前面 / 最后面 */
+  .pos-btn-secondary {
+    height: 42px;
+    padding: 0 14px;
+    justify-content: flex-start;
+    gap: 10px;
+    font-size: 14px;
+    font-weight: 400;
+  }
+
+  .dialog.light .pos-btn-secondary,
+  .swatch-light .pos-btn-secondary {
+    background: var(--l-card);
+    border: 1px solid var(--l-frame);
+    color: var(--l-text);
+  }
+
+  .dialog.light .pos-btn-secondary .pos-icon,
+  .swatch-light .pos-btn-secondary .pos-icon {
+    color: var(--l-quiet);
+  }
+
+  .dialog.light .pos-btn-secondary:hover,
+  .swatch-light .pos-btn-secondary.is-hover {
+    background: var(--l-hover);
+    border-color: #B8BDC6;
+  }
+
+  .dialog.light .pos-btn-secondary:hover .pos-icon,
+  .swatch-light .pos-btn-secondary.is-hover .pos-icon {
+    color: var(--l-text);
+  }
+
+  .dialog.light .pos-btn-secondary:active,
+  .swatch-light .pos-btn-secondary.is-pressed {
+    background: var(--l-pressed);
+    border-color: #A8AEB8;
+  }
+
+  .dialog.dark .pos-btn-secondary,
+  .swatch-dark .pos-btn-secondary {
+    background: var(--d-card);
+    border: 1px solid var(--d-frame);
+    color: var(--d-text);
+  }
+
+  .dialog.dark .pos-btn-secondary .pos-icon,
+  .swatch-dark .pos-btn-secondary .pos-icon {
+    color: var(--d-quiet);
+  }
+
+  .dialog.dark .pos-btn-secondary:hover,
+  .swatch-dark .pos-btn-secondary.is-hover {
+    background: var(--d-hover);
+    border-color: #5E626A;
+  }
+
+  .dialog.dark .pos-btn-secondary:hover .pos-icon,
+  .swatch-dark .pos-btn-secondary.is-hover .pos-icon {
+    color: var(--d-text);
+  }
+
+  .dialog.dark .pos-btn-secondary:active,
+  .swatch-dark .pos-btn-secondary.is-pressed {
+    background: var(--d-pressed);
+    border-color: var(--d-frame);
+  }
+
+  .pos-icon {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+    display: block;
+  }
+
+  /* 取消区：分隔线 + 另一种底色（与上面三个彻底分开） */
+  .dialog-footer {
+    margin-top: 16px;
+    padding-top: 14px;
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .dialog.light .dialog-footer {
+    border-top: 1px solid var(--l-divider);
+  }
+
+  .dialog.dark .dialog-footer {
+    border-top: 1px solid var(--d-line);
+  }
+
+  .cancel-btn {
+    min-width: 92px;
+    height: 36px;
+    padding: 0 20px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    font-family: var(--font);
+    font-size: 13px;
+    font-weight: 400;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .dialog.light .cancel-btn,
+  .swatch-light .cancel-btn {
+    background: var(--l-side);
+    color: var(--l-quiet);
+  }
+
+  .dialog.light .cancel-btn:hover,
+  .swatch-light .cancel-btn.is-hover {
+    background: #DFE2E7;
+    color: var(--l-text);
+  }
+
+  .dialog.light .cancel-btn:active,
+  .swatch-light .cancel-btn.is-pressed {
+    background: #D4D8DF;
+    color: var(--l-text);
+  }
+
+  .dialog.dark .cancel-btn,
+  .swatch-dark .cancel-btn {
+    background: var(--d-side);
+    color: var(--d-quiet);
+  }
+
+  .dialog.dark .cancel-btn:hover,
+  .swatch-dark .cancel-btn.is-hover {
+    background: #202226;
+    color: var(--d-text);
+  }
+
+  .dialog.dark .cancel-btn:active,
+  .swatch-dark .cancel-btn.is-pressed {
+    background: #121315;
+    color: var(--d-text);
+  }
+
+  /* =========================================================================
+     三、页面栏与「加一页」按钮（严格 226px 默认宽，1:1 逻辑像素）
+     ========================================================================= */
+  .page-panel {
+    width: 226px;
+    height: 540px;
+    border-radius: 8px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+  }
+
+  .page-panel.light {
+    background: var(--l-panel-bg);
+    border: 1px solid var(--l-frame);
+  }
+
+  .page-panel.dark {
+    background: var(--d-panel-bg);
+    border: 1px solid var(--d-frame);
+  }
+
+  .panel-scroll {
+    flex: 1;
+    padding: 14px 22px 16px 22px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    position: relative;
+  }
+
+  .panel-scroll.is-long {
+    padding-bottom: 0;
+  }
+
+  .thumb-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    flex-shrink: 0;
+  }
+
+  .thumb-box {
+    width: 181px;
+    height: 120px;
+    border-radius: 2px;
+    overflow: hidden;
+    position: relative;
+    background: #FFFFFF;
+  }
+
+  .page-panel.light .thumb-box {
+    border: 1px solid #D5D8DE;
+  }
+
+  .page-panel.dark .thumb-box {
+    border: 1px solid #444950;
+  }
+
+  /* SpeedyNote 自己画的 3px 当前页蓝框 */
+  .page-panel.light .thumb-box.is-current {
+    border: 3px solid #1A73E8;
+  }
+
+  .page-panel.dark .thumb-box.is-current {
+    border: 3px solid #8AB4F8;
+  }
+
+  .thumb-caption {
+    height: 24px;
+    line-height: 24px;
+    font-size: 12px;
+    text-align: center;
+  }
+
+  .page-panel.light .thumb-caption {
+    color: #5A6068;
+  }
+
+  .page-panel.dark .thumb-caption {
+    color: #B4B8BE;
+  }
+
+  .page-panel.light .thumb-caption.is-current {
+    color: #1B1B1B;
+    font-weight: 600;
+  }
+
+  .page-panel.dark .thumb-caption.is-current {
+    color: #ECECEC;
+    font-weight: 600;
+  }
+
+  /* 极简模拟滚动条（提示长列表可滚） */
+  .mini-scrollbar {
+    position: absolute;
+    right: 3px;
+    top: 84px;
+    width: 5px;
+    height: 140px;
+    border-radius: 3px;
+  }
+
+  .page-panel.light .mini-scrollbar {
+    background: #C9CCD1;
+  }
+
+  .page-panel.dark .mini-scrollbar {
+    background: #4F555D;
+  }
+
+  /* 短列表：按钮跟在最后一张缩略图下面（上间距 12px，净间距算入 gap=10 + margin-top=2） */
+  .add-page-inline-wrap {
+    margin-top: 2px;
+    width: 100%;
+  }
+
+  /* 长列表：按钮固定停在栏底，用 1px 细线分开，不用投影 */
+  .add-page-dock {
+    padding: 10px 22px 12px 22px;
+    flex-shrink: 0;
+  }
+
+  .page-panel.light .add-page-dock {
+    background: var(--l-panel-bg);
+    border-top: 1px solid #D9DCE1;
+  }
+
+  .page-panel.dark .add-page-dock {
+    background: var(--d-panel-bg);
+    border-top: 1px solid #3E4349;
+  }
+
+  /* 「加一页」按钮本体 */
+  .add-page-btn {
+    width: 100%;
+    height: 40px;
+    border-radius: 6px;
+    font-family: var(--font);
+    font-size: 13px;
+    font-weight: 400;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+  }
+
+  .add-page-icon {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    display: block;
+  }
+
+  /* 亮色三态（栏底 #F5F5F5） */
+  .page-panel.light .add-page-btn,
+  .state-box.light .add-page-btn {
+    background: transparent;
+    border: 1px dashed #B8BDC6;
+    color: #4E545C;
+  }
+
+  .page-panel.light .add-page-btn:hover,
+  .state-box.light .add-page-btn.is-hover {
+    background: #E6E8EB;
+    border: 1px dashed #8A9099;
+    color: #1B1B1B;
+  }
+
+  .page-panel.light .add-page-btn:active,
+  .state-box.light .add-page-btn.is-pressed {
+    background: #D9DCE1;
+    border: 1px solid #8A9099;
+    color: #1B1B1B;
+  }
+
+  /* 深色三态（栏底 #2A2E32） */
+  .page-panel.dark .add-page-btn,
+  .state-box.dark .add-page-btn {
+    background: transparent;
+    border: 1px dashed #565C64;
+    color: #B4B8BE;
+  }
+
+  .page-panel.dark .add-page-btn:hover,
+  .state-box.dark .add-page-btn.is-hover {
+    background: #363B40;
+    border: 1px dashed #787F88;
+    color: #ECECEC;
+  }
+
+  .page-panel.dark .add-page-btn:active,
+  .state-box.dark .add-page-btn.is-pressed {
+    background: #22262A;
+    border: 1px solid #686E77;
+    color: #ECECEC;
+  }
+
+  /* =========================================================================
+     四、状态矩阵面板（加一页三态、栏宽适配、对话框按钮三态、图标清单）
+     ========================================================================= */
+  .state-box {
+    padding: 16px 20px;
+    border-radius: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .state-box.light {
+    background: var(--l-panel-bg);
+    border: 1px solid var(--l-frame);
+    color: var(--l-text);
+  }
+
+  .state-box.dark {
+    background: var(--d-panel-bg);
+    border: 1px solid var(--d-frame);
+    color: var(--d-text);
+  }
+
+  .state-box.dialog-surface-light {
+    background: var(--l-card);
+    border: 1px solid var(--l-frame);
+    color: var(--l-text);
+  }
+
+  .state-box.dialog-surface-dark {
+    background: var(--d-card);
+    border: 1px solid var(--d-frame);
+    color: var(--d-text);
+  }
+
+  .state-box-title {
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .state-box.dark .state-box-title,
+  .state-box.dialog-surface-dark .state-box-title {
+    color: var(--d-text);
+  }
+
+  .state-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+
+  .state-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .state-caption {
+    font-size: 12px;
+  }
+
+  .state-box.light .state-caption,
+  .state-box.dialog-surface-light .state-caption {
+    color: var(--l-sub);
+  }
+
+  .state-box.dark .state-caption,
+  .state-box.dialog-surface-dark .state-caption {
+    color: var(--d-sub);
+  }
+
+  .w-182 { width: 182px; }
+  .w-220 { width: 220px; }
+  .w-176 { width: 176px; }
+
+  /* 栏宽适配示范条（150 / 226 / 360 真实像素） */
+  .width-strip {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .width-demo-bar {
+    height: 62px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+  }
+
+  .state-box.light .width-demo-bar {
+    background: #F5F5F5;
+    border: 1px solid #D9DCE1;
+  }
+
+  .width-150 { width: 150px; padding: 0 14px; }
+  .width-226 { width: 226px; padding: 0 22px; }
+  .width-360 { width: 360px; padding: 0 22px; }
+
+  /* 图标总览卡 */
+  .icon-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .icon-card {
+    width: 148px;
+    padding: 12px;
+    border-radius: 8px;
+    background: var(--l-card);
+    border: 1px solid var(--l-frame);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .icon-preview-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .icon-chip {
+    width: 36px;
+    height: 36px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .icon-chip.light {
+    background: #F4F5F7;
+    border: 1px solid #D9DCE1;
+    color: #000000;
+  }
+
+  .icon-chip.dark {
+    background: #2B2C2F;
+    border: 1px solid #4D4D4D;
+    color: #FFFFFF;
+  }
+
+  .icon-name {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--l-text);
+  }
+
+  .icon-use {
+    font-size: 12px;
+    color: var(--l-sub);
+  }
+
+  svg.thumb-art {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+</style>
+</head>
+<body>
+<div class="sheet">
+
+  <header class="sheet-head">
+    <div class="sheet-title">圆点版 · 「加一页」与「插入 PDF」界面设计稿</div>
+    <div class="sheet-meta">1 CSS 像素 = 1 逻辑像素 · Microsoft YaHei UI · 字号 12 / 13 / 14 / 16 · 无渐变无投影</div>
+  </header>
+
+  <!-- =======================================================================
+       第一部分：插入 PDF 对话框（亮色与深色，浮在压暗的写字窗口正中）
+       ======================================================================= -->
+  <section class="section">
+    <div class="section-head">
+      <div class="section-title">一、插入 PDF 对话框 · 亮色与深色（标准三选一）</div>
+      <div class="section-note">宽 448px · 圆角 10px · 背后窗口压暗（亮 25% / 深 47%）· 点位置按钮即立刻插入</div>
+    </div>
+
+    <div class="row-wrap">
+      <!-- 1. 亮色标准态（含压暗写字窗口） -->
+      <div class="specimen">
+        <div class="spec-label">亮色 · 标准三选一（输入框聚焦，按回车 = 第 3 页后面）</div>
+        <div class="window-stage light">
+          <div class="mock-topbar"><div class="mock-tab">模拟电子技术</div></div>
+          <div class="mock-toolbar">
+            <div class="mock-tool-dot"></div><div class="mock-tool-dot"></div>
+            <div class="mock-tool-dot"></div><div class="mock-tool-dot"></div>
+          </div>
+          <div class="mock-workspace">
+            <div class="mock-side">
+              <div class="mock-mini-page"></div>
+              <div class="mock-mini-page active-light"></div>
+              <div class="mock-mini-page"></div>
+            </div>
+            <div class="mock-paper-area">
+              <div class="mock-line"></div><div class="mock-line"></div><div class="mock-line"></div>
+              <div class="mock-line"></div><div class="mock-line"></div><div class="mock-line"></div>
+              <div class="mock-line"></div><div class="mock-line"></div><div class="mock-line"></div>
+            </div>
+          </div>
+          <div class="veil">
+            <div class="dialog light">
+              <div class="dialog-title">插入 PDF</div>
+
+              <div class="file-bar">
+                <svg class="file-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M6 3.5H13.5L18 8V20.5H6Z"/>
+                  <path d="M13.5 3.5V8H18"/>
+                  <line x1="9.5" y1="13" x2="14.5" y2="13"/>
+                  <line x1="9.5" y1="16.5" x2="13" y2="16.5"/>
+                </svg>
+                <span class="file-name">第三章 电路分析.pdf</span>
+                <span class="file-pages">共 12 页</span>
+              </div>
+
+              <div class="range-group">
+                <label class="field-label">页码</label>
+                <input class="range-input is-focus" type="text" value="" placeholder="留空为全部，如 3-7, 12">
+              </div>
+
+              <div class="field-label pos-label">放在哪里</div>
+              <div class="pos-group">
+                <button class="pos-btn pos-btn-primary" type="button">
+                  <span class="pos-btn-primary-left">
+                    <svg class="pos-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <line x1="4" y1="5" x2="20" y2="5"/>
+                      <line x1="4" y1="12" x2="10" y2="12"/>
+                      <polyline points="7.5,9.5 10,12 7.5,14.5"/>
+                      <line x1="14" y1="12" x2="20" y2="12"/>
+                      <line x1="4" y1="19" x2="20" y2="19"/>
+                    </svg>
+                    <span class="pos-btn-primary-text">第 3 页后面</span>
+                    <span class="current-tag">当前页</span>
+                  </span>
+                  <span class="enter-hint">回车</span>
+                </button>
+
+                <div class="pos-pair">
+                  <button class="pos-btn pos-btn-secondary" type="button">
+                    <svg class="pos-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <line x1="4" y1="6" x2="10" y2="6"/>
+                      <polyline points="7.5,3.5 10,6 7.5,8.5"/>
+                      <line x1="14" y1="6" x2="20" y2="6"/>
+                      <line x1="4" y1="13" x2="20" y2="13"/>
+                      <line x1="4" y1="18.5" x2="20" y2="18.5"/>
+                    </svg>
+                    <span>最前面</span>
+                  </button>
+                  <button class="pos-btn pos-btn-secondary" type="button">
+                    <svg class="pos-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <line x1="4" y1="5.5" x2="20" y2="5.5"/>
+                      <line x1="4" y1="11" x2="20" y2="11"/>
+                      <line x1="4" y1="18" x2="10" y2="18"/>
+                      <polyline points="7.5,15.5 10,18 7.5,20.5"/>
+                      <line x1="14" y1="18" x2="20" y2="18"/>
+                    </svg>
+                    <span>最后面</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="dialog-footer">
+                <button class="cancel-btn" type="button">取消</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. 深色标准态（含压暗写字窗口） -->
+      <div class="specimen">
+        <div class="spec-label">深色 · 标准三选一（主按钮反色白底黑字，取消用深凹灰底 #17181A）</div>
+        <div class="window-stage dark">
+          <div class="mock-topbar"><div class="mock-tab">模拟电子技术</div></div>
+          <div class="mock-toolbar">
+            <div class="mock-tool-dot"></div><div class="mock-tool-dot"></div>
+            <div class="mock-tool-dot"></div><div class="mock-tool-dot"></div>
+          </div>
+          <div class="mock-workspace">
+            <div class="mock-side">
+              <div class="mock-mini-page"></div>
+              <div class="mock-mini-page active-dark"></div>
+              <div class="mock-mini-page"></div>
+            </div>
+            <div class="mock-paper-area">
+              <div class="mock-line"></div><div class="mock-line"></div><div class="mock-line"></div>
+              <div class="mock-line"></div><div class="mock-line"></div><div class="mock-line"></div>
+              <div class="mock-line"></div><div class="mock-line"></div><div class="mock-line"></div>
+            </div>
+          </div>
+          <div class="veil">
+            <div class="dialog dark">
+              <div class="dialog-title">插入 PDF</div>
+
+              <div class="file-bar">
+                <svg class="file-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M6 3.5H13.5L18 8V20.5H6Z"/>
+                  <path d="M13.5 3.5V8H18"/>
+                  <line x1="9.5" y1="13" x2="14.5" y2="13"/>
+                  <line x1="9.5" y1="16.5" x2="13" y2="16.5"/>
+                </svg>
+                <span class="file-name">第三章 电路分析.pdf</span>
+                <span class="file-pages">共 12 页</span>
+              </div>
+
+              <div class="range-group">
+                <label class="field-label">页码</label>
+                <input class="range-input is-focus" type="text" value="" placeholder="留空为全部，如 3-7, 12">
+              </div>
+
+              <div class="field-label pos-label">放在哪里</div>
+              <div class="pos-group">
+                <button class="pos-btn pos-btn-primary" type="button">
+                  <span class="pos-btn-primary-left">
+                    <svg class="pos-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <line x1="4" y1="5" x2="20" y2="5"/>
+                      <line x1="4" y1="12" x2="10" y2="12"/>
+                      <polyline points="7.5,9.5 10,12 7.5,14.5"/>
+                      <line x1="14" y1="12" x2="20" y2="12"/>
+                      <line x1="4" y1="19" x2="20" y2="19"/>
+                    </svg>
+                    <span class="pos-btn-primary-text">第 3 页后面</span>
+                    <span class="current-tag">当前页</span>
+                  </span>
+                  <span class="enter-hint">回车</span>
+                </button>
+
+                <div class="pos-pair">
+                  <button class="pos-btn pos-btn-secondary" type="button">
+                    <svg class="pos-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <line x1="4" y1="6" x2="10" y2="6"/>
+                      <polyline points="7.5,3.5 10,6 7.5,8.5"/>
+                      <line x1="14" y1="6" x2="20" y2="6"/>
+                      <line x1="4" y1="13" x2="20" y2="13"/>
+                      <line x1="4" y1="18.5" x2="20" y2="18.5"/>
+                    </svg>
+                    <span>最前面</span>
+                  </button>
+                  <button class="pos-btn pos-btn-secondary" type="button">
+                    <svg class="pos-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <line x1="4" y1="5.5" x2="20" y2="5.5"/>
+                      <line x1="4" y1="11" x2="20" y2="11"/>
+                      <line x1="4" y1="18" x2="10" y2="18"/>
+                      <polyline points="7.5,15.5 10,18 7.5,20.5"/>
+                      <line x1="14" y1="18" x2="20" y2="18"/>
+                    </svg>
+                    <span>最后面</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="dialog-footer">
+                <button class="cancel-btn" type="button">取消</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =======================================================================
+       第二部分：插入 PDF 对话框 · 特殊状态（写错页码 / 只有两个位置 / 长文件名）
+       ======================================================================= -->
+  <section class="section">
+    <div class="section-head">
+      <div class="section-title">二、插入 PDF 对话框 · 特殊状态</div>
+      <div class="section-note">写错页码、只有两个位置（单页或末页）、超长文件名（亮色与深色）</div>
+    </div>
+
+    <div class="row-wrap">
+      <!-- 写错页码 · 亮色 -->
+      <div class="specimen">
+        <div class="spec-label">写错页码 · 亮色（边框与警示行用 #B3372B）</div>
+        <div class="dialog light">
+          <div class="dialog-title">插入 PDF</div>
+          <div class="file-bar">
+            <svg class="file-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 3.5H13.5L18 8V20.5H6Z"/><path d="M13.5 3.5V8H18"/>
+              <line x1="9.5" y1="13" x2="14.5" y2="13"/><line x1="9.5" y1="16.5" x2="13" y2="16.5"/>
+            </svg>
+            <span class="file-name">第三章 电路分析.pdf</span>
+            <span class="file-pages">共 12 页</span>
+          </div>
+          <div class="range-group">
+            <label class="field-label">页码</label>
+            <input class="range-input is-error" type="text" value="3-7, 15">
+            <div class="error-text">只有 12 页，没有第 15 页。</div>
+          </div>
+          <div class="field-label pos-label">放在哪里</div>
+          <div class="pos-group">
+            <button class="pos-btn pos-btn-primary" type="button">
+              <span class="pos-btn-primary-left">
+                <svg class="pos-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="4" y1="5" x2="20" y2="5"/><line x1="4" y1="12" x2="10" y2="12"/>
+                  <polyline points="7.5,9.5 10,12 7.5,14.5"/><line x1="14" y1="12" x2="20" y2="12"/>
+                  <line x1="4" y1="19" x2="20" y2="19"/>
+                </svg>
+                <span class="pos-btn-primary-text">第 3 页后面</span>
+                <span class="current-tag">当前页</span>
+              </span>
+              <span class="enter-hint">回车</span>
+            </button>
+            <div class="pos-pair">
+              <button class="pos-btn pos-btn-secondary" type="button">
+                <svg class="pos-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="4" y1="6" x2="10" y2="6"/><polyline points="7.5,3.5 10,6 7.5,8.5"/>
+                  <line x1="14" y1="6" x2="20" y2="6"/><line x1="4" y1="13" x2="20" y2="13"/><line x1="4" y1="18.5" x2="20" y2="18.5"/>
+                </svg>
+                <span>最前面</span>
+              </button>
+              <button class="pos-btn pos-btn-secondary" type="button">
+                <svg class="pos-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="4" y1="5.5" x2="20" y2="5.5"/><line x1="4" y1="11" x2="20" y2="11"/>
+                  <line x1="4" y1="18" x2="10" y2="18"/><polyline points="7.5,15.5 10,18 7.5,20.5"/><line x1="14" y1="18" x2="20" y2="18"/>
+                </svg>
+                <span>最后面</span>
+              </button>
+            </div>
+          </div>
+          <div class="dialog-footer">
+            <button class="cancel-btn" type="button">取消</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 写错页码 · 深色 -->
+      <div class="specimen">
+        <div class="spec-label">写错页码 · 深色（边框与警示行用 #F2958B）</div>
+        <div class="dialog dark">
+          <div class="dialog-title">插入 PDF</div>
+          <div class="file-bar">
+            <svg class="file-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 3.5H13.5L18 8V20.5H6Z"/><path d="M13.5 3.5V8H18"/>
+              <line x1="9.5" y1="13" x2="14.5" y2="13"/><line x1="9.5" y1="16.5" x2="13" y2="16.5"/>
+            </svg>
+            <span class="file-name">第三章 电路分析.pdf</span>
+            <span class="file-pages">共 12 页</span>
+          </div>
+          <div class="range-group">
+            <label class="field-label">页码</label>
+            <input class="range-input is-error" type="text" value="3-7, 15">
+            <div class="error-text">只有 12 页，没有第 15 页。</div>
+          </div>
+          <div class="field-label pos-label">放在哪里</div>
+          <div class="pos-group">
+            <button class="pos-btn pos-btn-primary" type="button">
+              <span class="pos-btn-primary-left">
+                <svg class="pos-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="4" y1="5" x2="20" y2="5"/><line x1="4" y1="12" x2="10" y2="12"/>
+                  <polyline points="7.5,9.5 10,12 7.5,14.5"/><line x1="14" y1="12" x2="20" y2="12"/>
+                  <line x1="4" y1="19" x2="20" y2="19"/>
+                </svg>
+                <span class="pos-btn-primary-text">第 3 页后面</span>
+                <span class="current-tag">当前页</span>
+              </span>
+              <span class="enter-hint">回车</span>
+            </button>
+            <div class="pos-pair">
+              <button class="pos-btn pos-btn-secondary" type="button">
+                <svg class="pos-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="4" y1="6" x2="10" y2="6"/><polyline points="7.5,3.5 10,6 7.5,8.5"/>
+                  <line x1="14" y1="6" x2="20" y2="6"/><line x1="4" y1="13" x2="20" y2="13"/><line x1="4" y1="18.5" x2="20" y2="18.5"/>
+                </svg>
+                <span>最前面</span>
+              </button>
+              <button class="pos-btn pos-btn-secondary" type="button">
+                <svg class="pos-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="4" y1="5.5" x2="20" y2="5.5"/><line x1="4" y1="11" x2="20" y2="11"/>
+                  <line x1="4" y1="18" x2="10" y2="18"/><polyline points="7.5,15.5 10,18 7.5,20.5"/><line x1="14" y1="18" x2="20" y2="18"/>
+                </svg>
+                <span>最后面</span>
+              </button>
+            </div>
+          </div>
+          <div class="dialog-footer">
+            <button class="cancel-btn" type="button">取消</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 只有两个位置 · 亮色（停在最后一页，去掉“最后面”） -->
+      <div class="specimen">
+        <div class="spec-label">只有两个位置 · 亮色（正停在第 8 页末页，“最前面”撑满整行）</div>
+        <div class="dialog light">
+          <div class="dialog-title">插入 PDF</div>
+          <div class="file-bar">
+            <svg class="file-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 3.5H13.5L18 8V20.5H6Z"/><path d="M13.5 3.5V8H18"/>
+              <line x1="9.5" y1="13" x2="14.5" y2="13"/><line x1="9.5" y1="16.5" x2="13" y2="16.5"/>
+            </svg>
+            <span class="file-name">第四章 频率响应.pdf</span>
+            <span class="file-pages">共 24 页</span>
+          </div>
+          <div class="range-group">
+            <label class="field-label">页码</label>
+            <input class="range-input" type="text" value="" placeholder="留空为全部，如 3-7, 12">
+          </div>
+          <div class="field-label pos-label">放在哪里</div>
+          <div class="pos-group">
+            <button class="pos-btn pos-btn-primary" type="button">
+              <span class="pos-btn-primary-left">
+                <svg class="pos-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="4" y1="5" x2="20" y2="5"/><line x1="4" y1="12" x2="10" y2="12"/>
+                  <polyline points="7.5,9.5 10,12 7.5,14.5"/><line x1="14" y1="12" x2="20" y2="12"/>
+                  <line x1="4" y1="19" x2="20" y2="19"/>
+                </svg>
+                <span class="pos-btn-primary-text">第 8 页后面</span>
+                <span class="current-tag">当前页</span>
+              </span>
+              <span class="enter-hint">回车</span>
+            </button>
+            <button class="pos-btn pos-btn-secondary" type="button">
+              <svg class="pos-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="4" y1="6" x2="10" y2="6"/><polyline points="7.5,3.5 10,6 7.5,8.5"/>
+                <line x1="14" y1="6" x2="20" y2="6"/><line x1="4" y1="13" x2="20" y2="13"/><line x1="4" y1="18.5" x2="20" y2="18.5"/>
+              </svg>
+              <span>最前面</span>
+            </button>
+          </div>
+          <div class="dialog-footer">
+            <button class="cancel-btn" type="button">取消</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 只有两个位置 · 深色（笔记只有 1 页） -->
+      <div class="specimen">
+        <div class="spec-label">只有两个位置 · 深色（笔记只有 1 页，仅留“第 1 页后面”和“最前面”）</div>
+        <div class="dialog dark">
+          <div class="dialog-title">插入 PDF</div>
+          <div class="file-bar">
+            <svg class="file-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 3.5H13.5L18 8V20.5H6Z"/><path d="M13.5 3.5V8H18"/>
+              <line x1="9.5" y1="13" x2="14.5" y2="13"/><line x1="9.5" y1="16.5" x2="13" y2="16.5"/>
+            </svg>
+            <span class="file-name">习题集.pdf</span>
+            <span class="file-pages">共 6 页</span>
+          </div>
+          <div class="range-group">
+            <label class="field-label">页码</label>
+            <input class="range-input" type="text" value="" placeholder="留空为全部，如 3-7, 12">
+          </div>
+          <div class="field-label pos-label">放在哪里</div>
+          <div class="pos-group">
+            <button class="pos-btn pos-btn-primary" type="button">
+              <span class="pos-btn-primary-left">
+                <svg class="pos-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="4" y1="5" x2="20" y2="5"/><line x1="4" y1="12" x2="10" y2="12"/>
+                  <polyline points="7.5,9.5 10,12 7.5,14.5"/><line x1="14" y1="12" x2="20" y2="12"/>
+                  <line x1="4" y1="19" x2="20" y2="19"/>
+                </svg>
+                <span class="pos-btn-primary-text">第 1 页后面</span>
+                <span class="current-tag">当前页</span>
+              </span>
+              <span class="enter-hint">回车</span>
+            </button>
+            <button class="pos-btn pos-btn-secondary" type="button">
+              <svg class="pos-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="4" y1="6" x2="10" y2="6"/><polyline points="7.5,3.5 10,6 7.5,8.5"/>
+                <line x1="14" y1="6" x2="20" y2="6"/><line x1="4" y1="13" x2="20" y2="13"/><line x1="4" y1="18.5" x2="20" y2="18.5"/>
+              </svg>
+              <span>最前面</span>
+            </button>
+          </div>
+          <div class="dialog-footer">
+            <button class="cancel-btn" type="button">取消</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 长文件名 · 亮色（中间省略保留 .pdf 后缀，右侧“共 48 页”不被挤掉） -->
+      <div class="specimen">
+        <div class="spec-label">长文件名 · 亮色（Qt 实现用中间省略保住 .pdf，右侧页数固定不挤压）</div>
+        <div class="dialog light">
+          <div class="dialog-title">插入 PDF</div>
+          <div class="file-bar" title="ELEC2134_2026_T3_Week05_Frequency_Response_and_Bode_Plots_Annotated_Final.pdf">
+            <svg class="file-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 3.5H13.5L18 8V20.5H6Z"/><path d="M13.5 3.5V8H18"/>
+              <line x1="9.5" y1="13" x2="14.5" y2="13"/><line x1="9.5" y1="16.5" x2="13" y2="16.5"/>
+            </svg>
+            <span class="file-name">ELEC2134_2026_Week05…Annotated_Final.pdf</span>
+            <span class="file-pages">共 48 页</span>
+          </div>
+          <div class="range-group">
+            <label class="field-label">页码</label>
+            <input class="range-input" type="text" value="3-7, 12">
+          </div>
+          <div class="field-label pos-label">放在哪里</div>
+          <div class="pos-group">
+            <button class="pos-btn pos-btn-primary" type="button">
+              <span class="pos-btn-primary-left">
+                <svg class="pos-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="4" y1="5" x2="20" y2="5"/><line x1="4" y1="12" x2="10" y2="12"/>
+                  <polyline points="7.5,9.5 10,12 7.5,14.5"/><line x1="14" y1="12" x2="20" y2="12"/>
+                  <line x1="4" y1="19" x2="20" y2="19"/>
+                </svg>
+                <span class="pos-btn-primary-text">第 14 页后面</span>
+                <span class="current-tag">当前页</span>
+              </span>
+              <span class="enter-hint">回车</span>
+            </button>
+            <div class="pos-pair">
+              <button class="pos-btn pos-btn-secondary" type="button">
+                <svg class="pos-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="4" y1="6" x2="10" y2="6"/><polyline points="7.5,3.5 10,6 7.5,8.5"/>
+                  <line x1="14" y1="6" x2="20" y2="6"/><line x1="4" y1="13" x2="20" y2="13"/><line x1="4" y1="18.5" x2="20" y2="18.5"/>
+                </svg>
+                <span>最前面</span>
+              </button>
+              <button class="pos-btn pos-btn-secondary" type="button">
+                <svg class="pos-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="4" y1="5.5" x2="20" y2="5.5"/><line x1="4" y1="11" x2="20" y2="11"/>
+                  <line x1="4" y1="18" x2="10" y2="18"/><polyline points="7.5,15.5 10,18 7.5,20.5"/><line x1="14" y1="18" x2="20" y2="18"/>
+                </svg>
+                <span>最后面</span>
+              </button>
+            </div>
+          </div>
+          <div class="dialog-footer">
+            <button class="cancel-btn" type="button">取消</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 长文件名 · 深色 -->
+      <div class="specimen">
+        <div class="spec-label">长文件名 · 深色（中文超长标题省略示例，右侧“共 128 页”固定靠右）</div>
+        <div class="dialog dark">
+          <div class="dialog-title">插入 PDF</div>
+          <div class="file-bar" title="2026年秋季学期_高等数学与线性代数综合复习讲义_含历年真题精讲版.pdf">
+            <svg class="file-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 3.5H13.5L18 8V20.5H6Z"/><path d="M13.5 3.5V8H18"/>
+              <line x1="9.5" y1="13" x2="14.5" y2="13"/><line x1="9.5" y1="16.5" x2="13" y2="16.5"/>
+            </svg>
+            <span class="file-name">2026年秋季学期_高等数学…真题精讲版.pdf</span>
+            <span class="file-pages">共 128 页</span>
+          </div>
+          <div class="range-group">
+            <label class="field-label">页码</label>
+            <input class="range-input" type="text" value="1-10">
+          </div>
+          <div class="field-label pos-label">放在哪里</div>
+          <div class="pos-group">
+            <button class="pos-btn pos-btn-primary" type="button">
+              <span class="pos-btn-primary-left">
+                <svg class="pos-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="4" y1="5" x2="20" y2="5"/><line x1="4" y1="12" x2="10" y2="12"/>
+                  <polyline points="7.5,9.5 10,12 7.5,14.5"/><line x1="14" y1="12" x2="20" y2="12"/>
+                  <line x1="4" y1="19" x2="20" y2="19"/>
+                </svg>
+                <span class="pos-btn-primary-text">第 14 页后面</span>
+                <span class="current-tag">当前页</span>
+              </span>
+              <span class="enter-hint">回车</span>
+            </button>
+            <div class="pos-pair">
+              <button class="pos-btn pos-btn-secondary" type="button">
+                <svg class="pos-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="4" y1="6" x2="10" y2="6"/><polyline points="7.5,3.5 10,6 7.5,8.5"/>
+                  <line x1="14" y1="6" x2="20" y2="6"/><line x1="4" y1="13" x2="20" y2="13"/><line x1="4" y1="18.5" x2="20" y2="18.5"/>
+                </svg>
+                <span>最前面</span>
+              </button>
+              <button class="pos-btn pos-btn-secondary" type="button">
+                <svg class="pos-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="4" y1="5.5" x2="20" y2="5.5"/><line x1="4" y1="11" x2="20" y2="11"/>
+                  <line x1="4" y1="18" x2="10" y2="18"/><polyline points="7.5,15.5 10,18 7.5,20.5"/><line x1="14" y1="18" x2="20" y2="18"/>
+                </svg>
+                <span>最后面</span>
+              </button>
+            </div>
+          </div>
+          <div class="dialog-footer">
+            <button class="cancel-btn" type="button">取消</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 对话框按钮三态对照 -->
+    <div class="row-wrap">
+      <div class="state-box dialog-surface-light swatch-light">
+        <div class="state-box-title">对话框按钮三态 · 亮色（白底 #FFFFFF 上）</div>
+        <div class="state-row">
+          <div class="state-cell w-220">
+            <div class="state-caption">主按钮 · 平时</div>
+            <button class="pos-btn pos-btn-primary" type="button">
+              <span class="pos-btn-primary-left"><span class="pos-btn-primary-text">第 3 页后面</span><span class="current-tag">当前页</span></span>
+              <span class="enter-hint">回车</span>
+            </button>
+          </div>
+          <div class="state-cell w-220">
+            <div class="state-caption">主按钮 · 悬停</div>
+            <button class="pos-btn pos-btn-primary is-hover" type="button">
+              <span class="pos-btn-primary-left"><span class="pos-btn-primary-text">第 3 页后面</span><span class="current-tag">当前页</span></span>
+              <span class="enter-hint">回车</span>
+            </button>
+          </div>
+          <div class="state-cell w-220">
+            <div class="state-caption">主按钮 · 按下</div>
+            <button class="pos-btn pos-btn-primary is-pressed" type="button">
+              <span class="pos-btn-primary-left"><span class="pos-btn-primary-text">第 3 页后面</span><span class="current-tag">当前页</span></span>
+              <span class="enter-hint">回车</span>
+            </button>
+          </div>
+        </div>
+        <div class="state-row">
+          <div class="state-cell w-176">
+            <div class="state-caption">次按钮 · 平时</div>
+            <button class="pos-btn pos-btn-secondary" type="button"><span>最前面</span></button>
+          </div>
+          <div class="state-cell w-176">
+            <div class="state-caption">次按钮 · 悬停</div>
+            <button class="pos-btn pos-btn-secondary is-hover" type="button"><span>最前面</span></button>
+          </div>
+          <div class="state-cell w-176">
+            <div class="state-caption">次按钮 · 按下</div>
+            <button class="pos-btn pos-btn-secondary is-pressed" type="button"><span>最前面</span></button>
+          </div>
+          <div class="state-cell">
+            <div class="state-caption">取消 · 平时</div>
+            <button class="cancel-btn" type="button">取消</button>
+          </div>
+          <div class="state-cell">
+            <div class="state-caption">取消 · 悬停</div>
+            <button class="cancel-btn is-hover" type="button">取消</button>
+          </div>
+          <div class="state-cell">
+            <div class="state-caption">取消 · 按下</div>
+            <button class="cancel-btn is-pressed" type="button">取消</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="state-box dialog-surface-dark swatch-dark">
+        <div class="state-box-title">对话框按钮三态 · 深色（深底 #2B2C2F 上）</div>
+        <div class="state-row">
+          <div class="state-cell w-220">
+            <div class="state-caption">主按钮 · 平时</div>
+            <button class="pos-btn pos-btn-primary" type="button">
+              <span class="pos-btn-primary-left"><span class="pos-btn-primary-text">第 3 页后面</span><span class="current-tag">当前页</span></span>
+              <span class="enter-hint">回车</span>
+            </button>
+          </div>
+          <div class="state-cell w-220">
+            <div class="state-caption">主按钮 · 悬停</div>
+            <button class="pos-btn pos-btn-primary is-hover" type="button">
+              <span class="pos-btn-primary-left"><span class="pos-btn-primary-text">第 3 页后面</span><span class="current-tag">当前页</span></span>
+              <span class="enter-hint">回车</span>
+            </button>
+          </div>
+          <div class="state-cell w-220">
+            <div class="state-caption">主按钮 · 按下</div>
+            <button class="pos-btn pos-btn-primary is-pressed" type="button">
+              <span class="pos-btn-primary-left"><span class="pos-btn-primary-text">第 3 页后面</span><span class="current-tag">当前页</span></span>
+              <span class="enter-hint">回车</span>
+            </button>
+          </div>
+        </div>
+        <div class="state-row">
+          <div class="state-cell w-176">
+            <div class="state-caption">次按钮 · 平时</div>
+            <button class="pos-btn pos-btn-secondary" type="button"><span>最前面</span></button>
+          </div>
+          <div class="state-cell w-176">
+            <div class="state-caption">次按钮 · 悬停</div>
+            <button class="pos-btn pos-btn-secondary is-hover" type="button"><span>最前面</span></button>
+          </div>
+          <div class="state-cell w-176">
+            <div class="state-caption">次按钮 · 按下</div>
+            <button class="pos-btn pos-btn-secondary is-pressed" type="button"><span>最前面</span></button>
+          </div>
+          <div class="state-cell">
+            <div class="state-caption">取消 · 平时</div>
+            <button class="cancel-btn" type="button">取消</button>
+          </div>
+          <div class="state-cell">
+            <div class="state-caption">取消 · 悬停</div>
+            <button class="cancel-btn is-hover" type="button">取消</button>
+          </div>
+          <div class="state-cell">
+            <div class="state-caption">取消 · 按下</div>
+            <button class="cancel-btn is-pressed" type="button">取消</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =======================================================================
+       第三部分：页面栏里的「加一页」按钮（短列表 / 长列表停底 / 三态 / 栏宽适配）
+       ======================================================================= -->
+  <section class="section">
+    <div class="section-head">
+      <div class="section-title">三、页面栏「加一页」按钮 · 短列表与长列表（默认宽 226px）</div>
+      <div class="section-note">栏底亮 #F5F5F5 / 深 #2A2E32 · 缩略图宽 181px（左右各留 22px）· 页码行高 24px · 按钮高 40px（虚线透明底，不像空白页）</div>
+    </div>
+
+    <div class="row-wrap">
+      <!-- 亮色 · 短列表 -->
+      <div class="specimen">
+        <div class="spec-label">亮色 · 短列表（紧跟最后一张下方）</div>
+        <div class="page-panel light">
+          <div class="panel-scroll">
+            <div class="thumb-item">
+              <div class="thumb-box">
+                <svg class="thumb-art" viewBox="0 0 181 120" fill="none">
+                  <rect width="181" height="120" fill="#FFFFFF"/>
+                  <path d="M16 26H116M16 44H158M16 60H142M16 76H150M16 92H96" stroke="#C5CBD4" stroke-width="2" stroke-linecap="round"/>
+                  <path d="M18 24H82" stroke="#2D323A" stroke-width="2.5" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <div class="thumb-caption">Page 1</div>
+            </div>
+
+            <div class="thumb-item">
+              <div class="thumb-box is-current">
+                <svg class="thumb-art" viewBox="0 0 181 120" fill="none">
+                  <rect width="181" height="120" fill="#FFFFFF"/>
+                  <rect x="20" y="22" width="56" height="34" rx="2" stroke="#2D323A" stroke-width="1.6"/>
+                  <path d="M76 39H106M106 24V54M106 39H150" stroke="#2D323A" stroke-width="1.6"/>
+                  <path d="M20 78H136M20 94H112" stroke="#9AA3AF" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <div class="thumb-caption is-current">Page 2</div>
+            </div>
+
+            <div class="thumb-item">
+              <div class="thumb-box">
+                <svg class="thumb-art" viewBox="0 0 181 120" fill="none">
+                  <rect width="181" height="120" fill="#FFFFFF"/>
+                  <path d="M16 32H165M16 52H165M16 72H165M16 92H165" stroke="#EAEDF2" stroke-width="1"/>
+                  <path d="M24 46C44 30 62 60 88 44C112 30 132 58 156 42" stroke="#1A73E8" stroke-width="1.8" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <div class="thumb-caption">Page 3</div>
+            </div>
+
+            <div class="add-page-inline-wrap">
+              <button class="add-page-btn" type="button">
+                <svg class="add-page-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                  <line x1="12" y1="5" x2="12" y2="19"/>
+                  <line x1="5" y1="12" x2="19" y2="12"/>
+                </svg>
+                <span>加一页</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 亮色 · 长列表（按钮停在栏底） -->
+      <div class="specimen">
+        <div class="spec-label">亮色 · 长列表（满栏时按钮停在栏底，1px 细线分开）</div>
+        <div class="page-panel light">
+          <div class="panel-scroll is-long">
+            <div class="mini-scrollbar"></div>
+
+            <div class="thumb-item">
+              <div class="thumb-box">
+                <svg class="thumb-art" viewBox="0 0 181 120" fill="none">
+                  <rect width="181" height="120" fill="#FFFFFF"/>
+                  <path d="M16 28H128M16 48H154M16 68H140M16 88H116" stroke="#C5CBD4" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <div class="thumb-caption">Page 4</div>
+            </div>
+
+            <div class="thumb-item">
+              <div class="thumb-box is-current">
+                <svg class="thumb-art" viewBox="0 0 181 120" fill="none">
+                  <rect width="181" height="120" fill="#FFFFFF"/>
+                  <circle cx="58" cy="58" r="26" stroke="#2D323A" stroke-width="1.6"/>
+                  <path d="M98 40H156M98 58H146M98 76H132" stroke="#9AA3AF" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <div class="thumb-caption is-current">Page 5</div>
+            </div>
+
+            <div class="thumb-item">
+              <div class="thumb-box">
+                <svg class="thumb-art" viewBox="0 0 181 120" fill="none">
+                  <rect width="181" height="120" fill="#FFFFFF"/>
+                  <path d="M20 26H156M20 46H140M20 66H150M20 86H120" stroke="#C5CBD4" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <div class="thumb-caption">Page 6</div>
+            </div>
+
+            <div class="thumb-item">
+              <div class="thumb-box">
+                <svg class="thumb-art" viewBox="0 0 181 120" fill="none">
+                  <rect width="181" height="120" fill="#FFFFFF"/>
+                  <path d="M24 26H142M24 46H156" stroke="#C5CBD4" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <div class="thumb-caption">Page 7</div>
+            </div>
+          </div>
+
+          <div class="add-page-dock">
+            <button class="add-page-btn" type="button">
+              <svg class="add-page-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <line x1="12" y1="5" x2="12" y2="19"/>
+                <line x1="5" y1="12" x2="19" y2="12"/>
+              </svg>
+              <span>加一页</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 深色 · 短列表 -->
+      <div class="specimen">
+        <div class="spec-label">深色 · 短列表（紧跟最后一张下方）</div>
+        <div class="page-panel dark">
+          <div class="panel-scroll">
+            <div class="thumb-item">
+              <div class="thumb-box">
+                <svg class="thumb-art" viewBox="0 0 181 120" fill="none">
+                  <rect width="181" height="120" fill="#FFFFFF"/>
+                  <path d="M16 26H116M16 44H158M16 60H142M16 76H150M16 92H96" stroke="#C5CBD4" stroke-width="2" stroke-linecap="round"/>
+                  <path d="M18 24H82" stroke="#2D323A" stroke-width="2.5" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <div class="thumb-caption">Page 1</div>
+            </div>
+
+            <div class="thumb-item">
+              <div class="thumb-box is-current">
+                <svg class="thumb-art" viewBox="0 0 181 120" fill="none">
+                  <rect width="181" height="120" fill="#FFFFFF"/>
+                  <rect x="20" y="22" width="56" height="34" rx="2" stroke="#2D323A" stroke-width="1.6"/>
+                  <path d="M76 39H106M106 24V54M106 39H150" stroke="#2D323A" stroke-width="1.6"/>
+                  <path d="M20 78H136M20 94H112" stroke="#9AA3AF" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <div class="thumb-caption is-current">Page 2</div>
+            </div>
+
+            <div class="thumb-item">
+              <div class="thumb-box">
+                <svg class="thumb-art" viewBox="0 0 181 120" fill="none">
+                  <rect width="181" height="120" fill="#FFFFFF"/>
+                  <path d="M16 32H165M16 52H165M16 72H165M16 92H165" stroke="#EAEDF2" stroke-width="1"/>
+                  <path d="M24 46C44 30 62 60 88 44C112 30 132 58 156 42" stroke="#1A73E8" stroke-width="1.8" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <div class="thumb-caption">Page 3</div>
+            </div>
+
+            <div class="add-page-inline-wrap">
+              <button class="add-page-btn" type="button">
+                <svg class="add-page-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                  <line x1="12" y1="5" x2="12" y2="19"/>
+                  <line x1="5" y1="12" x2="19" y2="12"/>
+                </svg>
+                <span>加一页</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 深色 · 长列表（按钮停在栏底） -->
+      <div class="specimen">
+        <div class="spec-label">深色 · 长列表（满栏时按钮停在栏底，1px 细线分开）</div>
+        <div class="page-panel dark">
+          <div class="panel-scroll is-long">
+            <div class="mini-scrollbar"></div>
+
+            <div class="thumb-item">
+              <div class="thumb-box">
+                <svg class="thumb-art" viewBox="0 0 181 120" fill="none">
+                  <rect width="181" height="120" fill="#FFFFFF"/>
+                  <path d="M16 28H128M16 48H154M16 68H140M16 88H116" stroke="#C5CBD4" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <div class="thumb-caption">Page 4</div>
+            </div>
+
+            <div class="thumb-item">
+              <div class="thumb-box is-current">
+                <svg class="thumb-art" viewBox="0 0 181 120" fill="none">
+                  <rect width="181" height="120" fill="#FFFFFF"/>
+                  <circle cx="58" cy="58" r="26" stroke="#2D323A" stroke-width="1.6"/>
+                  <path d="M98 40H156M98 58H146M98 76H132" stroke="#9AA3AF" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <div class="thumb-caption is-current">Page 5</div>
+            </div>
+
+            <div class="thumb-item">
+              <div class="thumb-box">
+                <svg class="thumb-art" viewBox="0 0 181 120" fill="none">
+                  <rect width="181" height="120" fill="#FFFFFF"/>
+                  <path d="M20 26H156M20 46H140M20 66H150M20 86H120" stroke="#C5CBD4" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <div class="thumb-caption">Page 6</div>
+            </div>
+
+            <div class="thumb-item">
+              <div class="thumb-box">
+                <svg class="thumb-art" viewBox="0 0 181 120" fill="none">
+                  <rect width="181" height="120" fill="#FFFFFF"/>
+                  <path d="M24 26H142M24 46H156" stroke="#C5CBD4" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <div class="thumb-caption">Page 7</div>
+            </div>
+          </div>
+
+          <div class="add-page-dock">
+            <button class="add-page-btn" type="button">
+              <svg class="add-page-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <line x1="12" y1="5" x2="12" y2="19"/>
+                <line x1="5" y1="12" x2="19" y2="12"/>
+              </svg>
+              <span>加一页</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 「加一页」按钮三态 + 栏宽自适应 -->
+    <div class="row-wrap">
+      <div class="state-box light">
+        <div class="state-box-title">「加一页」三态 · 亮色（栏底 #F5F5F5，182×40px）</div>
+        <div class="state-row">
+          <div class="state-cell w-182">
+            <div class="state-caption">平时（透明底 + 虚线 #B8BDC6）</div>
+            <button class="add-page-btn" type="button">
+              <svg class="add-page-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+              </svg>
+              <span>加一页</span>
+            </button>
+          </div>
+          <div class="state-cell w-182">
+            <div class="state-caption">悬停（#E6E8EB + 虚线 #8A9099）</div>
+            <button class="add-page-btn is-hover" type="button">
+              <svg class="add-page-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+              </svg>
+              <span>加一页</span>
+            </button>
+          </div>
+          <div class="state-cell w-182">
+            <div class="state-caption">按下（#D9DCE1 + 实线 #8A9099）</div>
+            <button class="add-page-btn is-pressed" type="button">
+              <svg class="add-page-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+              </svg>
+              <span>加一页</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="state-box dark">
+        <div class="state-box-title">「加一页」三态 · 深色（栏底 #2A2E32，182×40px）</div>
+        <div class="state-row">
+          <div class="state-cell w-182">
+            <div class="state-caption">平时（透明底 + 虚线 #565C64）</div>
+            <button class="add-page-btn" type="button">
+              <svg class="add-page-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+              </svg>
+              <span>加一页</span>
+            </button>
+          </div>
+          <div class="state-cell w-182">
+            <div class="state-caption">悬停（#363B40 + 虚线 #787F88）</div>
+            <button class="add-page-btn is-hover" type="button">
+              <svg class="add-page-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+              </svg>
+              <span>加一页</span>
+            </button>
+          </div>
+          <div class="state-cell w-182">
+            <div class="state-caption">按下（#22262A + 实线 #686E77）</div>
+            <button class="add-page-btn is-pressed" type="button">
+              <svg class="add-page-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+              </svg>
+              <span>加一页</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 栏宽拖拽自适应示范（150 / 226 / 360px 真实像素） -->
+    <div class="state-box light">
+      <div class="state-box-title">「加一页」栏宽拖拽适配（高度恒定 40px，宽度跟随缩略图）</div>
+      <div class="state-row">
+        <div class="width-strip">
+          <div class="state-caption">最窄 150px（左右留 14px，钮宽 122px）</div>
+          <div class="width-demo-bar width-150">
+            <button class="add-page-btn" type="button">
+              <svg class="add-page-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+              </svg>
+              <span>加一页</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="width-strip">
+          <div class="state-caption">默认 226px（左右留 22px，钮宽 182px）</div>
+          <div class="width-demo-bar width-226">
+            <button class="add-page-btn" type="button">
+              <svg class="add-page-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+              </svg>
+              <span>加一页</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="width-strip">
+          <div class="state-caption">拉宽 360px（左右留 22px，钮宽 316px，仍为细长条）</div>
+          <div class="width-demo-bar width-360">
+            <button class="add-page-btn" type="button">
+              <svg class="add-page-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+              </svg>
+              <span>加一页</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =======================================================================
+       第四部分：新增图标清单（icons/*.svg，24×24 单色 2px 圆头）
+       ======================================================================= -->
+  <section class="section">
+    <div class="section-head">
+      <div class="section-title">四、新图标清单（icons/*.svg）</div>
+      <div class="section-note">24×24 viewBox · 2px 线宽 · 圆头 · 与 antigravity/toolbar/ 同套规范</div>
+    </div>
+
+    <div class="icon-grid">
+      <div class="icon-card">
+        <div class="icon-preview-row">
+          <div class="icon-chip light">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+            </svg>
+          </div>
+          <div class="icon-chip dark">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+            </svg>
+          </div>
+        </div>
+        <div class="icon-name">add-page.svg</div>
+        <div class="icon-use">页面栏加一页（16×16）</div>
+      </div>
+
+      <div class="icon-card">
+        <div class="icon-preview-row">
+          <div class="icon-chip light">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M6 3.5H13.5L18 8V20.5H6Z"/><path d="M13.5 3.5V8H18"/>
+              <line x1="9.5" y1="13" x2="14.5" y2="13"/><line x1="9.5" y1="16.5" x2="13" y2="16.5"/>
+            </svg>
+          </div>
+          <div class="icon-chip dark">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M6 3.5H13.5L18 8V20.5H6Z"/><path d="M13.5 3.5V8H18"/>
+              <line x1="9.5" y1="13" x2="14.5" y2="13"/><line x1="9.5" y1="16.5" x2="13" y2="16.5"/>
+            </svg>
+          </div>
+        </div>
+        <div class="icon-name">pdf-file.svg</div>
+        <div class="icon-use">文件名左侧（18×18）</div>
+      </div>
+
+      <div class="icon-card">
+        <div class="icon-preview-row">
+          <div class="icon-chip light">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="4" y1="5" x2="20" y2="5"/><line x1="4" y1="12" x2="10" y2="12"/>
+              <polyline points="7.5,9.5 10,12 7.5,14.5"/><line x1="14" y1="12" x2="20" y2="12"/>
+              <line x1="4" y1="19" x2="20" y2="19"/>
+            </svg>
+          </div>
+          <div class="icon-chip dark">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="4" y1="5" x2="20" y2="5"/><line x1="4" y1="12" x2="10" y2="12"/>
+              <polyline points="7.5,9.5 10,12 7.5,14.5"/><line x1="14" y1="12" x2="20" y2="12"/>
+              <line x1="4" y1="19" x2="20" y2="19"/>
+            </svg>
+          </div>
+        </div>
+        <div class="icon-name">insert-after.svg</div>
+        <div class="icon-use">当前页后面（20×20）</div>
+      </div>
+
+      <div class="icon-card">
+        <div class="icon-preview-row">
+          <div class="icon-chip light">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="4" y1="6" x2="10" y2="6"/><polyline points="7.5,3.5 10,6 7.5,8.5"/>
+              <line x1="14" y1="6" x2="20" y2="6"/><line x1="4" y1="13" x2="20" y2="13"/><line x1="4" y1="18.5" x2="20" y2="18.5"/>
+            </svg>
+          </div>
+          <div class="icon-chip dark">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="4" y1="6" x2="10" y2="6"/><polyline points="7.5,3.5 10,6 7.5,8.5"/>
+              <line x1="14" y1="6" x2="20" y2="6"/><line x1="4" y1="13" x2="20" y2="13"/><line x1="4" y1="18.5" x2="20" y2="18.5"/>
+            </svg>
+          </div>
+        </div>
+        <div class="icon-name">insert-start.svg</div>
+        <div class="icon-use">最前面（20×20）</div>
+      </div>
+
+      <div class="icon-card">
+        <div class="icon-preview-row">
+          <div class="icon-chip light">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="4" y1="5.5" x2="20" y2="5.5"/><line x1="4" y1="11" x2="20" y2="11"/>
+              <line x1="4" y1="18" x2="10" y2="18"/><polyline points="7.5,15.5 10,18 7.5,20.5"/><line x1="14" y1="18" x2="20" y2="18"/>
+            </svg>
+          </div>
+          <div class="icon-chip dark">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="4" y1="5.5" x2="20" y2="5.5"/><line x1="4" y1="11" x2="20" y2="11"/>
+              <line x1="4" y1="18" x2="10" y2="18"/><polyline points="7.5,15.5 10,18 7.5,20.5"/><line x1="14" y1="18" x2="20" y2="18"/>
+            </svg>
+          </div>
+        </div>
+        <div class="icon-name">insert-end.svg</div>
+        <div class="icon-use">最后面（20×20）</div>
+      </div>
+    </div>
+  </section>
+
+</div>
+</body>
+</html>

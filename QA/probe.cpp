@@ -287,6 +287,50 @@ class Probe final:public QObject{
         if(c=="methods"){for(auto *o:m->findChildren<QObject*>())if(o->inherits(a[0].toUtf8())){auto *mo=o->metaObject();for(int i=mo->methodOffset();i<mo->methodCount();++i)log("  "+mo->method(i).methodSignature());for(int i=mo->propertyOffset();i<mo->propertyCount();++i)log(QString("  prop ")+mo->property(i).name());break;}return 1;}
         if(c=="actions"){QStringList s;for(auto *t:m->actions())s<<t->objectName()+"="+t->shortcut().toString()+(t->isEnabled()?"":"(off)");log("  "+s.join(" "));return 1;}
         if(c=="click"){for(auto *b:m->findChildren<QAbstractButton*>())if(b->isVisible()&&(b->toolTip().contains(a.join(' '))||b->text()==a.join(' '))){b->click();return gap;}log("  ERR no button");return gap;}
+        if(c=="press"){   // like click, but the script goes on while the dialog it opens is up
+            for(auto *b:m->findChildren<QAbstractButton*>())if(b->isVisible()&&(b->toolTip().contains(a.join(' '))||b->text()==a.join(' '))){QTimer::singleShot(0,b,&QAbstractButton::click);return gap*3;}log("  ERR no button");return gap;}
+        if(c=="emit"){   // a signal of a widget of the window, by class name
+            for(auto *w:m->findChildren<QWidget*>())if(w->inherits(a[0].toUtf8())){QTimer::singleShot(0,w,[w,n=a[1].toUtf8(),f=a.value(2)]{if(f.isEmpty())QMetaObject::invokeMethod(w,n.constData(),Qt::DirectConnection);else QMetaObject::invokeMethod(w,n.constData(),Qt::DirectConnection,Q_ARG(bool,f=="1"));});return gap*3;}
+            log("  ERR no "+a[0]);return gap;}
+        if(c=="thumbs"){   // the page list and the button under it
+            QListView *l=nullptr;for(auto *w:m->findChildren<QListView*>())if(w->inherits("PagePanelListView"))l=w;
+            auto *b=m->findChild<QWidget*>("PenDotAddPage");if(!l||!l->model()){log("  ERR no page list");return gap;}
+            int bottom=0,now=-1;const int n=l->model()->rowCount();
+            for(int i=0;i<n;++i){const auto x=l->model()->index(i,0);bottom=qMax(bottom,l->visualRect(x).bottom());if(x.data(Qt::UserRole+3).toBool())now=i;}
+            auto box=[&](QWidget *w){const QPoint o=w->mapTo(m,QPoint());return QString("%1,%2,%3,%4").arg(o.x()).arg(o.y()).arg(w->width()).arg(w->height());};
+            log(QString("  thumbs rows=%1 now=%2 end=%3 list=%4 panel=%5 scroll=%6/%7 button=%8").arg(n).arg(now).arg(l->viewport()->mapTo(m,QPoint(0,bottom)).y()).arg(box(l)).arg(box(l->parentWidget()))
+                .arg(l->verticalScrollBar()->value()).arg(l->verticalScrollBar()->maximum()).arg(!b?"none":b->isVisible()?box(b):"hidden"));return 1;}
+        if(c=="onbutton"){   // onbutton NAME pen|mouse [times] : press a named button where it is on the screen
+            QWidget *b=nullptr;for(auto *w:QApplication::allWidgets())if(w->objectName()==a[0]&&w->isVisible())b=w;
+            if(!b){log("  ERR no "+a[0]);return gap;}
+            for(int i=0;i<qMax(1,a.value(2).toInt());++i)QTimer::singleShot(i*260,b,[this,b,pen=a.value(1)=="pen"]{const QPointF p=QRectF(b->rect()).center();raw(b,p,0,pen);raw(b,p,1,pen);raw(b,p,2,pen);});
+            return gap+qMax(1,a.value(2).toInt())*260;}
+        if(c=="filedrop"){   // filedrop x,y a.pdf b.pdf : files dragged in from outside, delivered as Windows would
+            const auto n=a.takeFirst().split(',');const QPoint p(int(n[0].toDouble()*m->width()),int(n[1].toDouble()*m->height()));QList<QUrl> u;for(auto &f:a)u<<QUrl::fromLocalFile(dir+"/"+f);
+            QTimer::singleShot(0,m,[this,m,p,u]{QMimeData d;d.setUrls(u);QWidget *w=m->childAt(p);
+                for(;w;w=w->isWindow()?nullptr:w->parentWidget()){if(!w->acceptDrops())continue;QDragEnterEvent e(w->mapFrom(m,p),Qt::CopyAction,&d,Qt::LeftButton,Qt::NoModifier);QApplication::sendEvent(w,&e);if(e.isAccepted())break;}
+                log(QString("  drop on ")+(w?w->metaObject()->className():"-"));if(!w)return;
+                QDropEvent f(w->mapFrom(m,p),Qt::CopyAction,&d,Qt::LeftButton,Qt::NoModifier);QApplication::sendEvent(w,&f);});
+            return gap*4;}
+        if(c=="focusname"){for(auto *w:QApplication::allWidgets())if(w->objectName()==a[0]&&w->isVisible()){w->setFocus();return gap;}log("  ERR no "+a[0]);return gap;}
+        if(c=="movepage"){for(auto *w:m->findChildren<QWidget*>())if(w->inherits("PagePanel"))QMetaObject::invokeMethod(w,"pageDropped",Qt::DirectConnection,Q_ARG(int,a[0].toInt()),Q_ARG(int,a[1].toInt()));return gap;}   // a thumbnail dragged to another place
+        if(c=="insertbox"){   // what the insert dialog shows
+            auto *d=QApplication::activeModalWidget();if(!d||d->objectName()!="PenDotInsertPdf"){log(QString("  box none ")+(d?d->metaObject()->className():""));return 1;}
+            QStringList s;for(auto *x:d->findChildren<QLabel*>())if(x->isVisible()&&!x->text().isEmpty())s<<x->text();
+            QStringList t;for(auto *x:d->findChildren<QAbstractButton*>())if(x->isVisible())t<<x->objectName().section('.',1)+"="+x->text()+(x->isEnabled()?"":"(off)");
+            auto *f=QApplication::focusWidget();log("  box "+s.join(" / ")+" ["+t.join("|")+"] focus="+(f?f->objectName():"-"));return 1;}
+        if(c=="native"){int k=0;for(auto *w:QApplication::topLevelWidgets())if(w->inherits("PageRangeSelectDialog"))k++;log("  native dialogs "+QString::number(k));return 1;}
+        if(c=="pagepanel"){   // the page thumbnails on the left
+            for(auto *w:m->findChildren<QTabWidget*>())if(w->inherits("LeftSidebarContainer")){
+                for(int i=0;i<w->count();++i)if(w->widget(i)->inherits("PagePanel")||w->widget(i)->findChildren<QWidget*>().size()&&[&]{for(auto *x:w->widget(i)->findChildren<QWidget*>())if(x->inherits("PagePanel"))return true;return false;}())w->setCurrentIndex(i);
+                if(!w->isVisible())for(auto *t:m->actions())if(t->objectName()=="view.left_sidebar")t->trigger();
+                return gap*4;}
+            log("  ERR no page panel");return gap;}
+        if(c=="findint"){   // offsets of a number in the current sheet's object: how the place of a member was found
+            auto *v=reinterpret_cast<const char*>(cur());static QSet<int> left;QSet<int> now;
+            for(int i=0;i<8192;i+=4)if(!IsBadReadPtr(v+i,4)&&*reinterpret_cast<const int*>(v+i)==a[0].toInt())now<<i;
+            left=a.value(1)=="first"?now:left&now;QStringList s;QList<int> l=left.values();std::sort(l.begin(),l.end());for(int i:l)s<<QString::number(i);
+            log("  offsets "+(l.size()>40?QString::number(l.size()):s.join(",")));return gap;}
         if(c=="dialog"){auto *d=QApplication::activeModalWidget();if(!d){log("  no dialog");return 1;}
             for(auto *l:d->findChildren<QLabel*>())if(!l->text().isEmpty())log("  dlg "+l->text().left(160));
             for(auto *b:d->findChildren<QAbstractButton*>())if(b->text().remove('&')==a.value(0)){b->click();return gap*3;}

@@ -10,7 +10,7 @@ def pdf(path,sizes=((595,842),(842,595),(612,792))):
     for i,b in enumerate(body): at.append(len(out));out+=b'%d 0 obj%s endobj\n'%(i+1,b)
     path.write_bytes(out+b'xref\n0 %d\n0000000000 65535 f \n'%(len(body)+1)+b''.join(b'%010d 00000 n \n'%a for a in at)+b'trailer<</Size %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF'%(len(body)+1,len(out)))
 def library(root,lib,book):
-    root.mkdir(exist_ok=True);pdf(root.parent/'handout.pdf')
+    root.mkdir(exist_ok=True);pdf(root.parent/'handout.pdf');pdf(root.parent/'other.pdf',((500,700),)*2)
     for p,o in (lib or {}).items():
         d=root/(p.rstrip('/')+('' if p.endswith('/') else '.snb'));o=dict(o or {});d.parent.mkdir(parents=True,exist_ok=True)
         if p.endswith('/'): d.mkdir(exist_ok=True);continue
