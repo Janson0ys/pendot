@@ -31,6 +31,17 @@ static QCursor tip(qreal scale) {
     painter.end();
     return QCursor(pm, 8, 8);
 }
+static HCURSOR systemCursor(const QCursor &cursor) {
+    const auto image=cursor.pixmap().toImage();
+    const qreal scale=image.devicePixelRatio();
+    QImage mask(image.size(),QImage::Format_Mono);
+    mask.fill(0);   // the picture brings its own transparency
+    ICONINFO info={FALSE,DWORD(cursor.hotSpot().x()*scale),DWORD(cursor.hotSpot().y()*scale),
+                   mask.toHBITMAP(),image.toHBITMAP()};
+    const auto result=reinterpret_cast<HCURSOR>(CreateIconIndirect(&info));
+    DeleteObject(info.hbmMask);DeleteObject(info.hbmColor);
+    return result;
+}
 
 static int muteInkFeedback(HWND hwnd) {
     DWORD pid=0;
@@ -52,8 +63,9 @@ class Sheet final : public QObject {
     QWidget *view;
     QCursor dot;
     bool pen=true, seenTool=false, inside=false, writingCursor=false, queued=false;
-    bool oldExplicit=false, owns=false;
+    bool oldExplicit=false, owns=false, dotShown=false;
     QCursor previous;
+    HCURSOR shownDot;
     const bool connected;
     void updateTip() {
         if (writingCursor) return;
@@ -73,6 +85,15 @@ class Sheet final : public QObject {
         }
         writingCursor=false;
     }
+    // Qt loses a pen that slides from one window into another: Windows reports that the mouse has left before the
+    // mouse has followed. Until the pen is lifted away Qt then sends no Enter and shows no cursor of ours.
+    void penAt(const QPoint &p,bool writing) {
+        const bool over=writing || (view->rect().contains(p) && !view->childAt(p));
+        if (over!=inside || (over && !owns)) {inside=over; updateTip();}
+        if (owns && shownDot && GetCursor()!=shownDot) SetCursor(shownDot);
+        else if (!owns && dotShown) SetCursor(LoadCursorW(nullptr,MAKEINTRESOURCEW(32512)));   // the arrow
+        dotShown=owns;
+    }
     void queueUpdate() {
         if (queued || writingCursor) return;
         queued=true;
@@ -91,10 +112,11 @@ private slots:
     }
 public:
     explicit Sheet(QWidget *v) : QObject(v),view(v),dot(tip(v->devicePixelRatioF())),
-        connected(bool(connect(v,SIGNAL(toolChanged(ToolType)),this,SLOT(changed(ToolType)),Qt::DirectConnection))) {
+        shownDot(systemCursor(dot)),connected(bool(connect(v,SIGNAL(toolChanged(ToolType)),this,SLOT(changed(ToolType)),Qt::DirectConnection))) {
         setObjectName(QStringLiteral("PenDotSheet"));
         v->installEventFilter(this);
     }
+    ~Sheet() override {DestroyCursor(shownDot);}
     void shown() {
         if (!seenTool) {
             for (auto *b:view->window()->findChildren<QAbstractButton*>()) {
@@ -120,6 +142,7 @@ public:
         if (view->underMouse()) entered(view->mapFromGlobal(QCursor::pos()));
     }
     void left() {inside=false; updateTip();}
+    void penElsewhere() {if (inside) penAt({-1,-1},false);}
     bool eventFilter(QObject *,QEvent *e) override {
         switch (e->type()) {
         case QEvent::Enter: entered(static_cast<QEnterEvent*>(e)->position().toPoint()); break;
@@ -127,7 +150,7 @@ public:
             if (!inside || !owns) entered(static_cast<QMouseEvent*>(e)->position().toPoint());
             break;
         case QEvent::TabletMove: case QEvent::TabletPress:
-            if (!inside || !owns) entered(static_cast<QTabletEvent*>(e)->position().toPoint());
+            penAt(static_cast<QTabletEvent*>(e)->position().toPoint(),static_cast<QTabletEvent*>(e)->buttons()!=Qt::NoButton);
             break;
         case QEvent::Leave: case QEvent::Hide: left(); break;
         case QEvent::CursorChange:
@@ -138,6 +161,7 @@ public:
             break;
         case QEvent::DevicePixelRatioChange: {
             bool wasInside=inside; left(); dot=tip(view->devicePixelRatioF());
+            DestroyCursor(std::exchange(shownDot,systemCursor(dot)));
             inside=wasInside; queueUpdate(); break;
         }
         default: break;
@@ -470,6 +494,9 @@ public:
                 if (!s) {s=new Sheet(v);pages.attach(v);}
                 if (e->type()==QEvent::Show) {s->shown();attachView(v);}
             }
+        } else if (e->type()==QEvent::TabletMove && obj->isWidgetType() && !obj->inherits("DocumentViewport")) {
+            // The canvas accepts the pen, so Qt never tells it that the pen went on to the toolbar.
+            for (auto *s:static_cast<QWidget*>(obj)->window()->findChildren<Sheet*>("PenDotSheet")) s->penElsewhere();
         } else if (e->type()==QEvent::Enter && obj->isWidgetType() && !obj->inherits("DocumentViewport")) {
             // A floating editor or toolbar must not inherit a dot from its parent.
             for (auto *p=static_cast<QWidget*>(obj)->parentWidget();p;p=p->parentWidget()) {

@@ -1,0 +1,2736 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>圆点版 · 页面栏、笔的展开收起与动效设计稿（1:1 逻辑像素）</title>
+<style>
+  :root {
+    --font: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+
+    /* 展示画板底色 */
+    --board-bg: #ECEEF2;
+    --board-card: #F8F9FB;
+    --board-line: #D4D8DF;
+    --board-text: #1B1B1B;
+    --board-sub: #5A6068;
+
+    /* 亮色 Design Tokens（对齐 DESIGN.md） */
+    --l-panel: #F5F5F5;
+    --l-toolbar: #F3F3F3;
+    --l-card: #FFFFFF;
+    --l-line: #D9DCE1;
+    --l-frame: #C9CCD1;
+    --l-divider: #E4E6EA;
+    --l-text: #1B1B1B;
+    --l-sub: #5A6068;
+    --l-quiet: #43484F;
+    --l-disabled: #9A9EA5;
+    --l-hover: #E6E8EB;
+    --l-pressed: #D9DCE1;
+    --l-accent: #1A73E8;
+    --l-accent-bg: #E8F0FE;
+    --l-warn: #B3372B;
+    --l-tab-strip: #FFFFFF;
+    --l-tab-line: #E0E2E6;
+    --l-primary-bg: #1B1B1B;
+    --l-primary-hover: #303236;
+    --l-primary-text: #FFFFFF;
+    --l-add-border: #B8BDC6;
+    --l-add-text: #4E545C;
+    --l-add-hover-border: #8A9099;
+
+    /* 深色 Design Tokens（对齐 DESIGN.md） */
+    --d-panel: #2A2E32;
+    --d-toolbar: #2D2D2D;
+    --d-card: #2B2C2F;
+    --d-line: #3E4349;
+    --d-frame: #4D4D4D;
+    --d-divider: #3A3C40;
+    --d-text: #ECECEC;
+    --d-sub: #A4A9B0;
+    --d-quiet: #B4B8BE;
+    --d-disabled: #666B73;
+    --d-hover: #363B40;
+    --d-pressed: #22262A;
+    --d-accent: #8AB4F8;
+    --d-accent-solid: #1A73E8;
+    --d-accent-bg: #1F2D42;
+    --d-warn: #F2958B;
+    --d-tab-strip: #202225;
+    --d-tab-line: #3A3D42;
+    --d-primary-bg: #ECECEC;
+    --d-primary-hover: #DCDFE4;
+    --d-primary-text: #1B1B1B;
+    --d-add-border: #565C64;
+    --d-add-text: #B4B8BE;
+    --d-add-hover-border: #787F88;
+
+    /* 动效曲线与时长 */
+    --ease-out: cubic-bezier(0.2, 0.0, 0.0, 1.0);
+    --ease-fade: ease-out;
+    --t-pen-open: 180ms;
+    --t-pen-close: 150ms;
+    --t-bar-open: 160ms;
+    --t-bar-close: 130ms;
+    --t-bm-on: 120ms;
+    --t-bm-off: 100ms;
+    --t-thumb-sel: 100ms;
+    --t-menu-open: 120ms;
+    --t-menu-close: 80ms;
+    --t-toast-open: 160ms;
+    --t-toast-close: 120ms;
+  }
+
+  .reduced-motion,
+  .reduced-motion * {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      transition-duration: 0ms !important;
+      animation-duration: 0ms !important;
+    }
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    background: var(--board-bg);
+    color: var(--board-text);
+    font-family: var(--font);
+    font-size: 14px;
+    line-height: 1.4;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button {
+    font-family: inherit;
+    border: none;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+    outline: none;
+  }
+
+  /* 画板总体布局 */
+  .sheet {
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 28px 28px 64px;
+    display: flex;
+    flex-direction: column;
+    gap: 36px;
+  }
+
+  .sheet-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--board-line);
+  }
+
+  .sheet-title {
+    font-size: 16px;
+    font-weight: 600;
+  }
+
+  .sheet-meta {
+    font-size: 12px;
+    color: var(--board-sub);
+  }
+
+  .section {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .section-head {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .section-title {
+    font-size: 16px;
+    font-weight: 600;
+  }
+
+  .section-note {
+    font-size: 12px;
+    color: var(--board-sub);
+  }
+
+  .specimen-grid {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 24px 20px;
+  }
+
+  .specimen {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .specimen-label {
+    font-size: 12px;
+    color: var(--board-sub);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .specimen-label b {
+    color: var(--board-text);
+    font-weight: 600;
+  }
+
+  /* 交互演示台外框 */
+  .playground-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 24px;
+  }
+
+  .stage-card {
+    background: var(--board-card);
+    border: 1px solid var(--board-line);
+    border-radius: 10px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .stage-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .ctrl-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px;
+    background: #EAECEF;
+    border: 1px solid #D4D8DF;
+    border-radius: 6px;
+  }
+
+  .ctrl-btn {
+    height: 36px;
+    min-width: 32px;
+    padding: 0 10px;
+    border-radius: 4px;
+    font-size: 12px;
+    color: #43484F;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+  }
+
+  .ctrl-btn:hover {
+    background: #E0E3E8;
+    color: #1B1B1B;
+  }
+
+  .ctrl-btn.active {
+    background: #FFFFFF;
+    color: #1B1B1B;
+    font-weight: 600;
+  }
+
+  .ctrl-action {
+    height: 36px;
+    min-width: 32px;
+    padding: 0 12px;
+    border-radius: 6px;
+    border: 1px solid #C9CCD1;
+    background: #FFFFFF;
+    font-size: 12px;
+    color: #1B1B1B;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .ctrl-action:hover {
+    background: #E6E8EB;
+  }
+
+  .ctrl-action.on {
+    border-color: #1A73E8;
+    background: #E8F0FE;
+    color: #1A73E8;
+    font-weight: 600;
+  }
+
+  .stage-status {
+    font-size: 12px;
+    color: var(--board-sub);
+    min-height: 18px;
+  }
+
+  /* =========================================================
+     主题变量映射（亮色 / 深色统一组件）
+     ========================================================= */
+  .theme-light {
+    --panel-bg: var(--l-panel);
+    --toolbar-bg: var(--l-toolbar);
+    --card-bg: var(--l-card);
+    --line: var(--l-line);
+    --frame: var(--l-frame);
+    --divider: var(--l-divider);
+    --text: var(--l-text);
+    --sub: var(--l-sub);
+    --quiet: var(--l-quiet);
+    --disabled: var(--l-disabled);
+    --hover: var(--l-hover);
+    --pressed: var(--l-pressed);
+    --accent: var(--l-accent);
+    --accent-bg: var(--l-accent-bg);
+    --warn: var(--l-warn);
+    --tab-strip: var(--l-tab-strip);
+    --tab-line: var(--l-tab-line);
+    --primary-bg: var(--l-primary-bg);
+    --primary-hover: var(--l-primary-hover);
+    --primary-text: var(--l-primary-text);
+    --add-border: var(--l-add-border);
+    --add-text: var(--l-add-text);
+    --add-hover-border: var(--l-add-hover-border);
+    --tool-sel-bg: #FFFFFF;
+    --tool-hover: #E6E8EB;
+    --tool-press: #D9DCE1;
+    --thumb-sel-tint: rgba(26, 115, 232, 0.08);
+    --thumb-current: #3B82F6;
+    --thumb-border: #D2D5DB;
+    --menu-hover: #E8EAED;
+  }
+
+  .theme-dark {
+    --panel-bg: var(--d-panel);
+    --toolbar-bg: var(--d-toolbar);
+    --card-bg: var(--d-card);
+    --line: var(--d-line);
+    --frame: var(--d-frame);
+    --divider: var(--d-divider);
+    --text: var(--d-text);
+    --sub: var(--d-sub);
+    --quiet: var(--d-quiet);
+    --disabled: var(--d-disabled);
+    --hover: var(--d-hover);
+    --pressed: var(--d-pressed);
+    --accent: var(--d-accent);
+    --accent-bg: var(--d-accent-bg);
+    --warn: var(--d-warn);
+    --tab-strip: var(--d-tab-strip);
+    --tab-line: var(--d-tab-line);
+    --primary-bg: var(--d-primary-bg);
+    --primary-hover: var(--d-primary-hover);
+    --primary-text: var(--d-primary-text);
+    --add-border: var(--d-add-border);
+    --add-text: var(--d-add-text);
+    --add-hover-border: var(--d-add-hover-border);
+    --tool-sel-bg: #000000;
+    --tool-hover: #3A3C40;
+    --tool-press: #222427;
+    --thumb-sel-tint: rgba(138, 180, 248, 0.12);
+    --thumb-current: #5B9BF8;
+    --thumb-border: #43484F;
+    --menu-hover: #3F4349;
+  }
+
+  /* =========================================================
+     页面栏壳子（左侧 SpeedyNote 竖标签 + 右侧 PagePanel）
+     ========================================================= */
+  .sidebar-shell {
+    display: inline-flex;
+    align-items: stretch;
+    border: 1px solid var(--frame);
+    background: var(--panel-bg);
+    color: var(--text);
+    position: relative;
+    user-select: none;
+  }
+
+  /* SpeedyNote 原生竖向 Pages / Layers 标签（不可改） */
+  .sn-tabs {
+    width: 24px;
+    flex: none;
+    background: var(--tab-strip);
+    border-right: 1px solid var(--tab-line);
+    display: flex;
+    flex-direction: column;
+    padding-top: 6px;
+    gap: 2px;
+  }
+
+  .sn-tab {
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+    font-size: 12px;
+    color: var(--sub);
+    padding: 8px 0;
+    width: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0 4px 4px 0;
+  }
+
+  .sn-tab.active {
+    background: var(--panel-bg);
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  /* 页面栏主体（宽 156 / 202 / 380） */
+  .page-panel {
+    width: 202px;
+    height: 520px;
+    background: var(--panel-bg);
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .page-panel.w-156 { width: 156px; }
+  .page-panel.w-202 { width: 202px; }
+  .page-panel.w-380 { width: 380px; }
+
+  /* 顶部标题行（高 44px） */
+  .panel-header {
+    height: 44px;
+    flex: none;
+    padding: 4px 6px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    border-bottom: 1px solid var(--line);
+    background: var(--panel-bg);
+    position: relative;
+    z-index: 4;
+  }
+
+  .page-panel.selecting .panel-header {
+    border-bottom-color: transparent;
+  }
+
+  .page-panel.w-156.selecting .panel-header {
+    padding: 4px;
+    gap: 2px;
+  }
+
+  /* ⋯ 按钮（36×36） */
+  .icon-btn {
+    width: 36px;
+    height: 36px;
+    flex: none;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--quiet);
+  }
+
+  .icon-btn:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+
+  .icon-btn:active,
+  .icon-btn.open {
+    background: var(--pressed);
+    color: var(--text);
+  }
+
+  /* 筛选下拉按钮（高 36） */
+  .filter-btn {
+    height: 36px;
+    min-width: 32px;
+    padding: 0 8px;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 13px;
+    font-weight: 400;
+    color: var(--text);
+    white-space: nowrap;
+  }
+
+  .filter-btn .chev {
+    color: var(--sub);
+    display: inline-flex;
+  }
+
+  .filter-btn:hover {
+    background: var(--hover);
+  }
+
+  .filter-btn:active,
+  .filter-btn.open {
+    background: var(--pressed);
+  }
+
+  .filter-btn.filtered {
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  .filter-btn.filtered .chev {
+    color: var(--accent);
+  }
+
+  /* 多选模式标题行 */
+  .sel-all-btn {
+    height: 36px;
+    min-width: 44px;
+    padding: 0 6px;
+    border-radius: 6px;
+    font-size: 13px;
+    color: var(--text);
+    white-space: nowrap;
+    flex: none;
+  }
+
+  .sel-all-btn:hover {
+    background: var(--hover);
+  }
+
+  .sel-all-btn:active {
+    background: var(--pressed);
+  }
+
+  .sel-count {
+    flex: 1;
+    min-width: 0;
+    text-align: center;
+    font-size: 12px;
+    color: var(--sub);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .sel-done-btn {
+    height: 36px;
+    min-width: 44px;
+    padding: 0 10px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    background: var(--primary-bg);
+    color: var(--primary-text);
+    white-space: nowrap;
+    flex: none;
+  }
+
+  .page-panel.w-156 .sel-done-btn {
+    padding: 0 8px;
+    min-width: 40px;
+  }
+
+  .sel-done-btn:hover {
+    background: var(--primary-hover);
+  }
+
+  /* 多选操作行（动画折叠容器） */
+  .action-bar-wrap {
+    flex: none;
+    overflow: hidden;
+    max-height: 0;
+    opacity: 0;
+    border-bottom: 1px solid transparent;
+    transition:
+      max-height var(--t-bar-close) var(--ease-out),
+      opacity 80ms var(--ease-fade),
+      border-color var(--t-bar-close) var(--ease-fade);
+  }
+
+  .action-bar-wrap.open {
+    max-height: 53px;
+    opacity: 1;
+    border-bottom-color: var(--line);
+    transition:
+      max-height var(--t-bar-open) var(--ease-out),
+      opacity var(--t-bar-open) var(--ease-out),
+      border-color var(--t-bar-open) var(--ease-fade);
+  }
+
+  .action-bar {
+    height: 52px;
+    padding: 4px 6px;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .action-item {
+    flex: 1;
+    min-width: 32px;
+    height: 44px;
+    border-radius: 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    color: var(--text);
+  }
+
+  .action-item span {
+    font-size: 12px;
+    line-height: 14px;
+  }
+
+  .action-item:hover:not(:disabled) {
+    background: var(--hover);
+  }
+
+  .action-item:active:not(:disabled) {
+    background: var(--pressed);
+  }
+
+  .action-item:disabled {
+    color: var(--disabled);
+    cursor: default;
+  }
+
+  /* 窄于 176px（如 156px）时操作行只留图标 */
+  .page-panel.w-156 .action-bar-wrap.open {
+    max-height: 45px;
+  }
+
+  .page-panel.w-156 .action-bar {
+    height: 44px;
+  }
+
+  .page-panel.w-156 .action-item {
+    height: 36px;
+    gap: 0;
+  }
+
+  .page-panel.w-156 .action-item span {
+    display: none;
+  }
+
+  /* 粘贴条（动画折叠容器） */
+  .paste-bar-wrap {
+    flex: none;
+    overflow: hidden;
+    max-height: 0;
+    opacity: 0;
+    border-bottom: 1px solid transparent;
+    transition:
+      max-height var(--t-bar-close) var(--ease-out),
+      opacity 80ms var(--ease-fade),
+      border-color var(--t-bar-close) var(--ease-fade);
+  }
+
+  .paste-bar-wrap.open {
+    max-height: 76px;
+    opacity: 1;
+    border-bottom-color: var(--line);
+    transition:
+      max-height var(--t-bar-open) var(--ease-out),
+      opacity var(--t-bar-open) var(--ease-out),
+      border-color var(--t-bar-open) var(--ease-fade);
+  }
+
+  .paste-bar-outer {
+    padding: 6px 8px;
+  }
+
+  .paste-card {
+    display: flex;
+    align-items: stretch;
+    background: var(--card-bg);
+    border: 1px solid var(--frame);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+
+  .paste-main {
+    flex: 1;
+    min-width: 0;
+    min-height: 36px;
+    padding: 6px 6px 6px 8px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    text-align: left;
+    color: var(--text);
+  }
+
+  .paste-main:hover {
+    background: var(--hover);
+  }
+
+  .paste-main:active {
+    background: var(--pressed);
+  }
+
+  .paste-main svg {
+    flex: none;
+    color: var(--text);
+  }
+
+  .paste-text {
+    font-size: 12px;
+    line-height: 17px;
+    color: var(--text);
+  }
+
+  .paste-sep {
+    width: 1px;
+    background: var(--divider);
+    margin: 7px 0;
+    flex: none;
+  }
+
+  .paste-close {
+    width: 32px;
+    min-height: 36px;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--sub);
+  }
+
+  .paste-close:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+
+  .paste-close:active {
+    background: var(--pressed);
+    color: var(--text);
+  }
+
+  /* 缩略图列表区 */
+  .thumb-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 12px 16px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .page-panel.w-156 .thumb-list {
+    padding: 10px 14px 10px;
+    gap: 10px;
+  }
+
+  .page-panel.w-380 .thumb-list {
+    padding: 12px 16px;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 14px 16px;
+    align-content: start;
+  }
+
+  /* 单个页面项 */
+  .thumb-item {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .thumb-paper-wrap {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1 / 1.32;
+    border-radius: 4px;
+    border: 1px solid var(--thumb-border);
+    background: #FFFFFF;
+    overflow: hidden;
+    cursor: pointer;
+  }
+
+  /* SpeedyNote 原生当前页 3px 蓝框 */
+  .thumb-item.current .thumb-paper-wrap {
+    border: 3px solid var(--thumb-current);
+  }
+
+  /* 多选选中态：极淡蓝叠加 + 2px 蓝边（非当前页） */
+  .thumb-sel-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: var(--thumb-sel-tint);
+    border: 2px solid var(--accent);
+    border-radius: 3px;
+    opacity: 0;
+    transition: opacity var(--t-thumb-sel) var(--ease-fade);
+  }
+
+  .thumb-item.current .thumb-sel-overlay {
+    border: none;
+  }
+
+  .page-panel.selecting .thumb-item.selected .thumb-sel-overlay {
+    opacity: 1;
+  }
+
+  /* SpeedyNote 原生多选左上角圆圈勾（不可改） */
+  .sn-check {
+    position: absolute;
+    top: 7px;
+    left: 7px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 2px solid #B5B9C0;
+    background: rgba(255, 255, 255, 0.92);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    z-index: 2;
+  }
+
+  .page-panel.selecting .sn-check {
+    display: flex;
+  }
+
+  .thumb-item.selected .sn-check {
+    border-color: #1A73E8;
+    background: #1A73E8;
+  }
+
+  /* 模拟纸张内容：横线纸 / 密字论文 / 深色 PDF */
+  .paper-ruled {
+    width: 100%;
+    height: 100%;
+    background: #FFFFFF;
+    position: relative;
+  }
+
+  .paper-ruled::before {
+    content: "";
+    position: absolute;
+    inset: 8px 6px;
+    background: repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 7px,
+      #DCE9F9 7px,
+      #DCE9F9 8px
+    );
+  }
+
+  .paper-ruled .stroke-mark {
+    position: absolute;
+    top: 16px;
+    left: 14px;
+    width: 34px;
+    height: 2px;
+    background: #1B1B1B;
+    transform: rotate(5deg);
+  }
+
+  .paper-ruled .wave-mark {
+    position: absolute;
+    top: 22px;
+    left: 50%;
+    transform: translateX(-50%);
+    opacity: 0.72;
+  }
+
+  .paper-dense {
+    width: 100%;
+    height: 100%;
+    background: #FFFFFF;
+    padding: 10px 10px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .paper-dense .d-h {
+    height: 4px;
+    width: 68%;
+    background: #2C3036;
+  }
+
+  .paper-dense .d-l {
+    height: 2px;
+    width: 100%;
+    background: #5E646D;
+  }
+
+  .paper-dense .d-l.s { width: 82%; }
+  .paper-dense .d-l.m { width: 94%; }
+  .paper-dense .d-box {
+    margin: 4px 0;
+    height: 34px;
+    border: 1px solid #8A9099;
+    background: #F4F5F7;
+  }
+
+  .paper-darkpdf {
+    width: 100%;
+    height: 100%;
+    background: #1E2228;
+    padding: 10px 10px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .paper-darkpdf .d-h {
+    height: 4px;
+    width: 64%;
+    background: #DFE3EA;
+  }
+
+  .paper-darkpdf .d-l {
+    height: 2px;
+    width: 100%;
+    background: #8B939E;
+  }
+
+  .paper-darkpdf .d-l.s { width: 78%; }
+  .paper-darkpdf .d-box {
+    margin: 4px 0;
+    height: 36px;
+    border: 1px solid #4B525E;
+    background: #282D35;
+  }
+
+  /* 右上角书签按钮：36×36 命中热区，内嵌 24×24 微底托 + 16×16 图标 */
+  .bm-btn {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 36px;
+    height: 36px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: flex-end;
+    padding: 4px;
+    z-index: 3;
+  }
+
+  .page-panel.selecting .bm-btn {
+    display: none;
+  }
+
+  .bm-badge {
+    width: 24px;
+    height: 24px;
+    border-radius: 5px;
+    background: rgba(255, 255, 255, 0.82);
+    border: 1px solid rgba(0, 0, 0, 0.12);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+
+  .bm-btn:hover .bm-badge {
+    background: #FFFFFF;
+    border-color: rgba(0, 0, 0, 0.24);
+  }
+
+  .bm-icon-off,
+  .bm-icon-on {
+    position: absolute;
+    width: 16px;
+    height: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .bm-icon-off {
+    color: #5A6068;
+    opacity: 0.78;
+    transition: opacity var(--t-bm-off) var(--ease-fade);
+  }
+
+  .bm-btn:hover .bm-icon-off {
+    color: #1B1B1B;
+    opacity: 1;
+  }
+
+  .bm-icon-on {
+    color: #1B1B1B;
+    opacity: 0;
+    transform: scale(0.90);
+    transition:
+      opacity var(--t-bm-off) var(--ease-fade),
+      transform var(--t-bm-off) var(--ease-fade);
+  }
+
+  .thumb-item.bookmarked .bm-badge {
+    background: rgba(255, 255, 255, 0.90);
+    border-color: rgba(0, 0, 0, 0.16);
+  }
+
+  .thumb-item.bookmarked .bm-icon-off {
+    opacity: 0;
+  }
+
+  .thumb-item.bookmarked .bm-icon-on {
+    opacity: 1;
+    transform: scale(1);
+    transition:
+      opacity var(--t-bm-on) var(--ease-out),
+      transform var(--t-bm-on) var(--ease-out);
+  }
+
+  /* 缩略图下方一行：居中 Page N + 右侧 ⌄（36×36 热区） */
+  .thumb-foot {
+    height: 28px;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .thumb-page-num {
+    font-size: 12px;
+    color: var(--sub);
+    line-height: 16px;
+  }
+
+  .thumb-more-btn {
+    position: absolute;
+    right: -4px;
+    top: -4px;
+    width: 36px;
+    height: 36px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--sub);
+  }
+
+  .thumb-more-btn .hit-vis {
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .thumb-more-btn:hover .hit-vis {
+    background: var(--hover);
+    color: var(--text);
+  }
+
+  .thumb-more-btn:active .hit-vis,
+  .thumb-more-btn.open .hit-vis {
+    background: var(--pressed);
+    color: var(--text);
+  }
+
+  .page-panel.selecting .thumb-more-btn {
+    display: none;
+  }
+
+  /* 收藏为空提示 */
+  .empty-fav {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    text-align: center;
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--sub);
+  }
+
+  /* 底部「加一页」停靠栏（严守 016-pages-and-pdf.md） */
+  .add-page-dock {
+    flex: none;
+    background: var(--panel-bg);
+    border-top: 1px solid var(--line);
+    padding: 10px 16px 12px;
+  }
+
+  .page-panel.w-156 .add-page-dock {
+    padding: 10px 14px 12px;
+  }
+
+  .add-page-btn {
+    width: 100%;
+    height: 40px;
+    border-radius: 6px;
+    border: 1px dashed var(--add-border);
+    background: transparent;
+    color: var(--add-text);
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .add-page-btn:hover {
+    background: var(--hover);
+    border-color: var(--add-hover-border);
+    color: var(--text);
+  }
+
+  .add-page-btn:active {
+    background: var(--pressed);
+    border-style: solid;
+    border-color: var(--add-hover-border);
+    color: var(--text);
+  }
+
+  .page-panel.selecting .add-page-dock,
+  .page-panel.fav-only .add-page-dock {
+    display: none;
+  }
+
+  /* 弹出菜单（严守 DESIGN.md / theme.h） */
+  .sn-menu {
+    min-width: 152px;
+    background: var(--card-bg);
+    color: var(--text);
+    border: 1px solid var(--frame);
+    border-radius: 8px;
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .sn-menu.floating {
+    position: absolute;
+    z-index: 20;
+    opacity: 0;
+    transform: translateY(-4px);
+    pointer-events: none;
+    transition:
+      opacity var(--t-menu-close) var(--ease-fade),
+      transform var(--t-menu-close) var(--ease-fade);
+  }
+
+  .sn-menu.floating.show {
+    opacity: 1;
+    transform: translateY(0);
+    pointer-events: auto;
+    transition:
+      opacity var(--t-menu-open) var(--ease-out),
+      transform var(--t-menu-open) var(--ease-out);
+  }
+
+  .sn-menu-item {
+    min-height: 36px;
+    padding: 6px 12px;
+    border-radius: 4px;
+    font-size: 14px;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  .sn-menu-item:hover:not(:disabled) {
+    background: var(--menu-hover);
+  }
+
+  .sn-menu-item:disabled {
+    color: var(--disabled);
+    cursor: default;
+  }
+
+  .sn-menu-item.danger {
+    color: var(--warn);
+  }
+
+  .sn-menu-item.danger:disabled {
+    color: var(--disabled);
+  }
+
+  .sn-menu-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: transparent;
+    flex: none;
+  }
+
+  .sn-menu-item.checked .sn-menu-dot {
+    background: var(--accent);
+  }
+
+  .sn-menu-item.checked {
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  .sn-menu-sep {
+    height: 1px;
+    background: var(--frame);
+    margin: 4px 8px;
+  }
+
+  /* 底部提示条（Toast，沿用 DESIGN.md #29292B） */
+  .sn-toast {
+    position: absolute;
+    left: 50%;
+    bottom: 14px;
+    transform: translate(-50%, 8px);
+    background: #29292B;
+    color: #FFFFFF;
+    font-size: 13px;
+    padding: 8px 14px;
+    border-radius: 8px;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    z-index: 30;
+    transition:
+      opacity var(--t-toast-close) var(--ease-fade),
+      transform var(--t-toast-close) var(--ease-fade);
+  }
+
+  .sn-toast.show {
+    opacity: 1;
+    transform: translate(-50%, 0);
+    transition:
+      opacity var(--t-toast-open) var(--ease-out),
+      transform var(--t-toast-open) var(--ease-out);
+  }
+
+  /* =========================================================
+     工具栏：笔的展开和收起
+     ========================================================= */
+  .toolbar-bar {
+    height: 48px;
+    padding: 6px 10px;
+    background: var(--toolbar-bg);
+    border: 1px solid var(--frame);
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--text);
+    user-select: none;
+  }
+
+  .tb-btn {
+    width: 36px;
+    height: 36px;
+    flex: none;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    color: var(--text);
+  }
+
+  .tb-btn:hover {
+    background: var(--tool-hover);
+  }
+
+  .tb-btn:active {
+    background: var(--tool-press);
+  }
+
+  .tb-btn.active {
+    background: var(--tool-sel-bg);
+    border-color: var(--accent);
+  }
+
+  /* 可展开笔工具胶囊 */
+  .pen-capsule {
+    height: 36px;
+    width: 36px;
+    flex: none;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+    display: inline-flex;
+    align-items: center;
+    overflow: hidden;
+    position: relative;
+    transition:
+      width var(--t-pen-close) var(--ease-out),
+      background-color 120ms var(--ease-fade),
+      border-color 120ms var(--ease-fade);
+  }
+
+  .pen-capsule:hover:not(.active) {
+    background: var(--tool-hover);
+  }
+
+  .pen-capsule.active {
+    background: var(--tool-sel-bg);
+    border-color: var(--accent);
+  }
+
+  .pen-capsule.expanded {
+    transition:
+      width var(--t-pen-open) var(--ease-out),
+      background-color 120ms var(--ease-fade),
+      border-color 120ms var(--ease-fade);
+  }
+
+  /* 展开后的确切目标宽度 */
+  .pen-capsule.kind-pen.expanded { width: 296px; }
+  .pen-capsule.kind-hl.expanded  { width: 296px; }
+  .pen-capsule.kind-eraser.expanded { width: 244px; }
+  .pen-capsule.kind-texthl.expanded { width: 132px; }
+
+  /* 左侧固定 34×34 触发按钮（占胶囊内 36px 槽位，含左右各 1px 边框） */
+  .pen-trigger {
+    width: 34px;
+    height: 34px;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    color: var(--text);
+  }
+
+  .pen-trigger svg.sn-tool-svg {
+    transform: translateY(-2px);
+  }
+
+  /* 收起态图标底部的颜色 + 实线/虚线指示条 */
+  .pen-swatch-bar {
+    position: absolute;
+    left: 50%;
+    bottom: 3px;
+    transform: translateX(-50%);
+    width: 22px;
+    height: 3px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    pointer-events: none;
+    opacity: 1;
+    transition: opacity 80ms var(--ease-fade) 70ms;
+  }
+
+  .pen-capsule.expanded .pen-swatch-bar {
+    opacity: 0;
+    transition: opacity 80ms var(--ease-fade) 0ms;
+  }
+
+  .pen-swatch-bar .seg {
+    height: 3px;
+    border-radius: 1.5px;
+    background: var(--swatch-color, #1B1B1B);
+  }
+
+  /* 浅色笔在亮工具栏 / 黑笔在深工具栏：加 1px 对比细边 */
+  .pen-swatch-bar.need-outline-dark .seg {
+    height: 4px;
+    border-radius: 2px;
+    border: 1px solid rgba(27, 27, 27, 0.42);
+  }
+
+  .pen-swatch-bar.need-outline-light .seg {
+    height: 4px;
+    border-radius: 2px;
+    border: 1px solid rgba(255, 255, 255, 0.55);
+  }
+
+  .pen-swatch-bar.solid .seg {
+    width: 22px;
+  }
+
+  .pen-swatch-bar.dashed .seg {
+    width: 6px;
+  }
+
+  /* 展开后的内部控件组 */
+  .pen-drawer {
+    display: inline-flex;
+    align-items: center;
+    height: 34px;
+    padding-left: 2px;
+    padding-right: 4px;
+    flex: none;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 70ms var(--ease-fade);
+  }
+
+  .pen-capsule.expanded .pen-drawer {
+    opacity: 1;
+    pointer-events: auto;
+    transition: opacity 120ms var(--ease-out) 40ms;
+  }
+
+  /* SpeedyNote 原生颜色圆（不改形态，真实还原 now-toolbar.png） */
+  .sn-colors {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .sn-color-dot {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    padding: 2px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid transparent;
+  }
+
+  .sn-color-dot i {
+    display: block;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--c);
+    border: 1px solid rgba(0, 0, 0, 0.14);
+  }
+
+  .sn-color-dot.selected {
+    border-color: var(--ring, #1B1B1B);
+  }
+
+  .theme-dark .sn-color-dot i {
+    border-color: rgba(255, 255, 255, 0.22);
+  }
+
+  .pen-vsep {
+    width: 1px;
+    height: 18px;
+    background: var(--line);
+    margin: 0 6px;
+    flex: none;
+  }
+
+  /* SpeedyNote 原生粗细点（真实还原 now-toolbar.png） */
+  .sn-sizes {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .sn-size-dot {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1.5px solid transparent;
+  }
+
+  .sn-size-dot i {
+    display: block;
+    border-radius: 50%;
+    background: var(--dot-c, var(--text));
+  }
+
+  .sn-size-dot.selected {
+    border-color: var(--dot-ring, var(--text));
+  }
+
+  /* 搬进胶囊里的 实线/虚线 开关（高 30，宽 66，圆角 4） */
+  .dash-toggle {
+    width: 66px;
+    height: 30px;
+    border-radius: 4px;
+    border: 1px solid transparent;
+    background: transparent;
+    padding: 0 7px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    font-size: 13px;
+    color: var(--quiet);
+    white-space: nowrap;
+    flex: none;
+  }
+
+  .dash-toggle:hover {
+    background: var(--tool-hover);
+    color: var(--text);
+  }
+
+  .dash-toggle.dashed {
+    background: var(--accent-bg);
+    border-color: var(--accent);
+    color: var(--text);
+  }
+
+  .dash-toggle.dashed svg {
+    color: var(--accent);
+  }
+
+  /* 工具栏里其他非展开按钮（复刻 now-toolbar.png：直线、图形、套索、包含图片、贴图、文字） */
+  .tb-text-toggle {
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 6px;
+    border: 1px solid var(--frame);
+    background: transparent;
+    font-size: 13px;
+    color: var(--quiet);
+    display: inline-flex;
+    align-items: center;
+    white-space: nowrap;
+  }
+
+  .tb-text-toggle.checked {
+    background: var(--tool-sel-bg);
+    border-color: var(--accent);
+    color: var(--text);
+  }
+
+  .tb-divider {
+    width: 1px;
+    height: 20px;
+    background: var(--line);
+    margin: 0 2px;
+  }
+
+  /* 图标总览 */
+  .icon-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+    gap: 10px;
+  }
+
+  .icon-cell {
+    background: var(--board-card);
+    border: 1px solid var(--board-line);
+    border-radius: 8px;
+    padding: 10px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .icon-name {
+    font-size: 12px;
+    color: var(--board-text);
+    font-weight: 600;
+  }
+
+  .icon-sub {
+    font-size: 12px;
+    color: var(--board-sub);
+  }
+
+  .icon-swatches {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .icon-chip {
+    width: 30px;
+    height: 30px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid #D4D8DF;
+  }
+
+  .icon-chip.l { background: #FFFFFF; color: #1B1B1B; }
+  .icon-chip.d { background: #2A2E32; color: #ECECEC; border-color: #4D4D4D; }
+
+  .toolbar-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    align-items: flex-start;
+  }
+
+  .menu-showcase {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    align-items: flex-start;
+  }
+
+  .menu-box {
+    padding: 14px;
+    border-radius: 8px;
+    border: 1px solid var(--board-line);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    align-items: flex-start;
+  }
+
+  .menu-box.theme-light { background: #F5F5F5; }
+  .menu-box.theme-dark  { background: #2A2E32; border-color: #4D4D4D; }
+</style>
+</head>
+<body>
+
+<div class="sheet" id="rootSheet">
+
+  <header class="sheet-head">
+    <div class="sheet-title">圆点版 · 页面栏、笔的展开收起与动效设计稿</div>
+    <div class="sheet-meta">1 CSS 像素 = 1 逻辑像素 · Microsoft YaHei UI · 12 / 13 / 14 / 16 · 无渐变无投影无毛玻璃</div>
+  </header>
+
+  <!-- =========================================================
+       一、可交互演示区（动效能点着看）
+       ========================================================= -->
+  <section class="section">
+    <div class="section-head">
+      <h2 class="section-title">一、动效与交互演示（可直接点击体验）</h2>
+      <span class="section-note">涵盖：笔展开/收起与 5 秒自动回收、多选进出、粘贴条出现/收起、书签切换、菜单与提示条</span>
+    </div>
+
+    <div class="playground-row">
+      <!-- 1. 页面栏交互台 -->
+      <div class="stage-card">
+        <div class="stage-controls">
+          <div class="ctrl-group" id="pgThemeGroup">
+            <button class="ctrl-btn active" data-theme="light">亮色</button>
+            <button class="ctrl-btn" data-theme="dark">深色</button>
+          </div>
+          <div class="ctrl-group" id="pgWidthGroup">
+            <button class="ctrl-btn" data-w="156">156 极窄</button>
+            <button class="ctrl-btn active" data-w="202">202 默认</button>
+            <button class="ctrl-btn" data-w="380">380 两列</button>
+          </div>
+          <button class="ctrl-action" id="pgCopySim">模拟已复制 2 页</button>
+          <button class="ctrl-action" id="pgReducedMotion">关系统动画（0ms）</button>
+        </div>
+
+        <div id="pgSidebarHost"></div>
+        <div class="stage-status" id="pgSidebarStatus">提示：点 ⋯ 进多选或粘贴；点「全部页面 ⌄」切收藏；点右上角书签；点页码右侧 ⌄ 开单页菜单。</div>
+      </div>
+
+      <!-- 2. 工具栏交互台 -->
+      <div class="stage-card" style="flex:1; min-width:540px;">
+        <div class="stage-controls">
+          <div class="ctrl-group" id="tbThemeGroup">
+            <button class="ctrl-btn active" data-theme="light">亮色</button>
+            <button class="ctrl-btn" data-theme="dark">深色</button>
+          </div>
+          <button class="ctrl-action" id="tbBoardRed">板键：切红笔（展开）</button>
+          <button class="ctrl-action" id="tbBoardHl">板键：切荧光笔（展开）</button>
+          <button class="ctrl-action" id="tbBackFromOther">从橡皮/套索回笔（不展开）</button>
+        </div>
+
+        <div id="pgToolbarHost" style="padding:12px 0;"></div>
+        <div class="stage-status" id="pgToolbarStatus">提示：点钢笔/荧光笔/橡皮/文字高亮展开或立刻收起；展开后 5 秒未操作自动收起（悬停时不收）。</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       二、页面栏全状态 1:1 静态对照（亮色 8 态）
+       ========================================================= -->
+  <section class="section">
+    <div class="section-head">
+      <h2 class="section-title">二、页面栏全状态 · 亮色（底色 #F5F5F5）</h2>
+      <span class="section-note">均包含左侧 SpeedyNote 原生竖向 Pages/Layers 标签（24px）+ 列表实际宽（156 / 202 / 380px）</span>
+    </div>
+    <div class="specimen-grid" id="staticLightPanels"></div>
+  </section>
+
+  <!-- =========================================================
+       三、页面栏核心状态 · 深色（前三种各一份）
+       ========================================================= -->
+  <section class="section">
+    <div class="section-head">
+      <h2 class="section-title">三、页面栏核心状态 · 深色（底色 #2A2E32）</h2>
+      <span class="section-note">平时（202）、选择页面已选 2 页（202）、有粘贴条（202）</span>
+    </div>
+    <div class="specimen-grid" id="staticDarkPanels"></div>
+  </section>
+
+  <!-- =========================================================
+       四、菜单样式对照（沿用 DESIGN.md）
+       ========================================================= -->
+  <section class="section">
+    <div class="section-head">
+      <h2 class="section-title">四、页面栏四处菜单样式对照（沿用 DESIGN.md）</h2>
+      <span class="section-note">底色 #FFFFFF / #2B2C2F，边线 1px #C9CCD1 / #4D4D4D，圆角 8，项高 36，字号 14，删除单独分组用警示色</span>
+    </div>
+    <div class="menu-showcase" id="staticMenus"></div>
+  </section>
+
+  <!-- =========================================================
+       五、工具栏全状态 1:1 静态对照（亮色 & 深色）
+       ========================================================= -->
+  <section class="section">
+    <div class="section-head">
+      <h2 class="section-title">五、工具栏笔的展开和收起 · 亮色与深色</h2>
+      <span class="section-note">实线/虚线开关已移入钢笔与荧光笔胶囊内；浅色荧光笔在浅灰工具栏上配 1px 对比细边保证清晰</span>
+    </div>
+    <div class="specimen-grid" style="flex-direction:column; gap:20px;">
+      <div class="specimen">
+        <div class="specimen-label"><b>亮色工具栏（底色 #F3F3F3）</b></div>
+        <div class="toolbar-stack" id="staticLightToolbars"></div>
+      </div>
+      <div class="specimen">
+        <div class="specimen-label"><b>深色工具栏（底色 #2D2D2D）</b></div>
+        <div class="toolbar-stack" id="staticDarkToolbars"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       六、新图标总览（icons/*.svg）
+       ========================================================= -->
+  <section class="section">
+    <div class="section-head">
+      <h2 class="section-title">六、新图标总览（24×24 单色 SVG，2px 圆头线）</h2>
+      <span class="section-note">文件位于 icons/*.svg，着色方式与 antigravity/toolbar/ 一致（替换 #000000）</span>
+    </div>
+    <div class="icon-grid" id="iconGallery"></div>
+  </section>
+
+</div>
+
+<script>
+/* =========================================================
+   统一内联 SVG 图标（与 icons/*.svg 100% 同步）
+   ========================================================= */
+const ICONS = {
+  more: `<circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/>`,
+  bookmark: `<path d="M6 4.5C6 3.67 6.67 3 7.5 3H16.5C17.33 3 18 3.67 18 4.5V20.5L12 16.5L6 20.5V4.5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`,
+  'bookmark-on': `<path d="M6 4.5C6 3.67 6.67 3 7.5 3H16.5C17.33 3 18 3.67 18 4.5V20.5L12 16.5L6 20.5V4.5Z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`,
+  chevron: `<polyline points="6,9.5 12,15.5 18,9.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`,
+  copy: `<rect x="8.5" y="8.5" width="11" height="12" rx="1.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M5.5 15.5H5A1.5 1.5 0 0 1 3.5 14V5A1.5 1.5 0 0 1 5 3.5H14A1.5 1.5 0 0 1 15.5 5V5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`,
+  rotate: `<path d="M19.5 12A7.5 7.5 0 1 1 17.3 6.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><polyline points="13.5,7.2 17.5,7.2 17.5,3.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`,
+  export: `<path d="M4.5 14.5V18A2 2 0 0 0 6.5 20H17.5A2 2 0 0 0 19.5 18V14.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><line x1="12" y1="15" x2="12" y2="4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><polyline points="8,8.5 12,4.5 16,8.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`,
+  trash: `<line x1="4" y1="6.5" x2="20" y2="6.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M9.5 6.5V4.5A1 1 0 0 1 10.5 3.5H13.5A1 1 0 0 1 14.5 4.5V6.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.5 6.5L7.5 19A1.5 1.5 0 0 0 9 20.5H15A1.5 1.5 0 0 0 16.5 19L17.5 6.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><line x1="10" y1="10.5" x2="10" y2="16.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="14" y1="10.5" x2="14" y2="16.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
+  paste: `<path d="M9 5H6.5A1.5 1.5 0 0 0 5 6.5V19A1.5 1.5 0 0 0 6.5 20.5H17.5A1.5 1.5 0 0 0 19 19V6.5A1.5 1.5 0 0 0 17.5 5H15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><rect x="9" y="3" width="6" height="4" rx="1" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><line x1="9" y1="12" x2="15" y2="12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="9" y1="16" x2="13" y2="16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
+  close: `<line x1="6" y1="6" x2="18" y2="18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="18" y1="6" x2="6" y2="18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
+  'line-solid': `<line x1="3.5" y1="12" x2="20.5" y2="12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
+  'line-dashed': `<line x1="3.5" y1="12" x2="7.5" y2="12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="10" y1="12" x2="14" y2="12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="16.5" y1="12" x2="20.5" y2="12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
+  'add-page': `<line x1="12" y1="5" x2="12" y2="19" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="5" y1="12" x2="19" y2="12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
+
+  /* SpeedyNote 原生工具栏图标示意（仅用于还原工具栏语境） */
+  snPen: `<path d="M15.5 3.5L20.5 8.5L13 16L4 20L8 11L15.5 3.5Z" fill="currentColor"/><circle cx="11.5" cy="12.5" r="1.4" fill="var(--tool-sel-bg)"/><line x1="4" y1="20" x2="10.5" y2="13.5" stroke="var(--tool-sel-bg)" stroke-width="1.4"/>`,
+  snHighlighter: `<path d="M14.5 4L20 9.5L11.5 18L6 12.5L14.5 4Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M6 12.5L4 18.5L9.5 17.5" fill="currentColor"/><line x1="10" y1="8.5" x2="15.5" y2="14" stroke="currentColor" stroke-width="2"/>`,
+  snEraser: `<path d="M15.5 5.5L20 10L11.5 18.5H6.5L4 16L15.5 5.5Z" fill="currentColor"/><path d="M11 10L15 14" stroke="var(--tool-sel-bg)" stroke-width="2"/>`,
+  snTextHl: `<path d="M6 18L11.5 5H12.5L18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><line x1="8" y1="13.5" x2="16" y2="13.5" stroke="currentColor" stroke-width="2"/>`,
+  snLine: `<line x1="5" y1="19" x2="19" y2="5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
+  snShape: `<path d="M12.3 8.8L9 3L3 13.5L8.5 13.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="16" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/>`,
+  snLasso: `<ellipse cx="12" cy="11" rx="7.5" ry="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M11 17C11 19 13 20 14.5 19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
+  snImage: `<rect x="4" y="5" width="16" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="10" r="1.5" fill="currentColor"/><polyline points="5,17 10,12.5 13.5,16 16,13.5 19,17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>`,
+  snUndo: `<path d="M9 14L4 9L9 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 9H14.5A5.5 5.5 0 0 1 14.5 20H11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
+  snRedo: `<path d="M15 14L20 9L15 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M20 9H9.5A5.5 5.5 0 0 0 9.5 20H13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
+  checkWhite: `<polyline points="5.5,12.5 10,17 18.5,7.5" fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`
+};
+
+function svg(name, size = 18, cls = '') {
+  return `<svg class="${cls}" viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true">${ICONS[name] || ''}</svg>`;
+}
+
+/* 计算笔色相对亮度，判断小横线是否需要 1px 对比描边 */
+function hexLuminance(hex) {
+  const c = hex.replace('#', '');
+  const r = parseInt(c.slice(0, 2), 16) / 255;
+  const g = parseInt(c.slice(2, 4), 16) / 255;
+  const b = parseInt(c.slice(4, 6), 16) / 255;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function swatchOutlineClass(hex, isDark) {
+  const lum = hexLuminance(hex);
+  if (!isDark && lum > 0.65) return 'need-outline-dark';
+  if (isDark && lum < 0.18) return 'need-outline-light';
+  return '';
+}
+
+function renderSwatchBar(color, dashed, isDark) {
+  const outline = swatchOutlineClass(color, isDark);
+  const segs = dashed
+    ? `<span class="seg"></span><span class="seg"></span><span class="seg"></span>`
+    : `<span class="seg"></span>`;
+  return `<span class="pen-swatch-bar ${dashed ? 'dashed' : 'solid'} ${outline}" style="--swatch-color:${color}">${segs}</span>`;
+}
+
+/* 纸面内容模板：横线纸 / 密字论文 / 深色 PDF */
+function renderPaper(kind) {
+  if (kind === 'dense') {
+    return `<div class="paper-dense">
+      <div class="d-h"></div>
+      <div class="d-l"></div><div class="d-l m"></div><div class="d-l s"></div>
+      <div class="d-box"></div>
+      <div class="d-l"></div><div class="d-l"></div><div class="d-l m"></div>
+      <div class="d-l s"></div><div class="d-l"></div><div class="d-l m"></div>
+    </div>`;
+  }
+  if (kind === 'darkpdf') {
+    return `<div class="paper-darkpdf">
+      <div class="d-h"></div>
+      <div class="d-l"></div><div class="d-l s"></div>
+      <div class="d-box"></div>
+      <div class="d-l"></div><div class="d-l"></div><div class="d-l s"></div>
+      <div class="d-l"></div><div class="d-l s"></div>
+    </div>`;
+  }
+  return `<div class="paper-ruled">
+    <div class="stroke-mark"></div>
+    <svg class="wave-mark" viewBox="0 0 40 24" width="28" height="17">
+      <path d="M4 10 Q12 1 20 10 Q28 1 36 10" fill="none" stroke="#6B98C7" stroke-width="1.6"/>
+      <path d="M4 19 Q12 10 20 19 Q28 10 36 19" fill="none" stroke="#6B98C7" stroke-width="1.6"/>
+    </svg>
+  </div>`;
+}
+
+/* =========================================================
+   渲染页面栏（通用：静态与交互共用同一 DOM 规格）
+   ========================================================= */
+const SAMPLE_PAGES = [
+  { id: 1, kind: 'ruled',   bookmarked: true,  current: false },
+  { id: 2, kind: 'dense',   bookmarked: false, current: false },
+  { id: 3, kind: 'darkpdf', bookmarked: true,  current: true  },
+  { id: 4, kind: 'ruled',   bookmarked: false, current: false },
+];
+
+function buildSidebarHTML(opts) {
+  const {
+    theme = 'light',
+    width = 202,
+    selecting = false,
+    selectedIds = [],
+    pasteCount = 0,
+    pasteAfter = 3,
+    favOnly = false,
+    pages = SAMPLE_PAGES,
+    interactiveId = ''
+  } = opts;
+
+  const shownPages = favOnly ? pages.filter(p => p.bookmarked) : pages;
+  const selSet = new Set(selectedIds);
+  const allSelected = shownPages.length > 0 && shownPages.every(p => selSet.has(p.id));
+  const selCount = selectedIds.length;
+
+  const panelCls = [
+    'page-panel',
+    `w-${width}`,
+    selecting ? 'selecting' : '',
+    favOnly ? 'fav-only' : ''
+  ].filter(Boolean).join(' ');
+
+  const headerHTML = selecting
+    ? `<button class="sel-all-btn" data-act="toggle-all">${allSelected ? '全不选' : '全选'}</button>
+       <div class="sel-count">已选 ${selCount} 页</div>
+       <button class="sel-done-btn" data-act="done">完成</button>`
+    : `<button class="icon-btn" data-act="more-menu" title="更多操作">${svg('more', 18)}</button>
+       <button class="filter-btn ${favOnly ? 'filtered' : ''}" data-act="filter-menu">
+         <span>${favOnly ? '收藏' : '全部页面'}</span>
+         <span class="chev">${svg('chevron', 14)}</span>
+       </button>`;
+
+  const actionRowHTML = `
+    <div class="action-bar-wrap ${selecting ? 'open' : ''}">
+      <div class="action-bar">
+        <button class="action-item" data-act="batch-copy" title="复制" ${selCount === 0 ? 'disabled' : ''}>
+          ${svg('copy', 18)}<span>复制</span>
+        </button>
+        <button class="action-item" data-act="batch-rotate" title="旋转 90°" ${selCount === 0 ? 'disabled' : ''}>
+          ${svg('rotate', 18)}<span>旋转</span>
+        </button>
+        <button class="action-item" data-act="batch-export" title="导出…" ${selCount === 0 ? 'disabled' : ''}>
+          ${svg('export', 18)}<span>导出</span>
+        </button>
+        <button class="action-item" data-act="batch-more" title="更多">
+          ${svg('more', 18)}<span>更多</span>
+        </button>
+      </div>
+    </div>`;
+
+  const pasteOpen = !selecting && pasteCount > 0;
+  const pasteRowHTML = `
+    <div class="paste-bar-wrap ${pasteOpen ? 'open' : ''}">
+      <div class="paste-bar-outer">
+        <div class="paste-card">
+          <button class="paste-main" data-act="paste-now">
+            ${svg('paste', 16)}
+            <span class="paste-text">粘贴 ${pasteCount || 2} 页到第 ${pasteAfter} 页后面</span>
+          </button>
+          <span class="paste-sep"></span>
+          <button class="paste-close" data-act="paste-dismiss" title="收起">${svg('close', 14)}</button>
+        </div>
+      </div>
+    </div>`;
+
+  const listHTML = shownPages.length === 0
+    ? `<div class="empty-fav">点缩略图右上角的书签就能收藏</div>`
+    : `<div class="thumb-list">
+        ${shownPages.map(p => `
+          <div class="thumb-item ${p.current ? 'current' : ''} ${p.bookmarked ? 'bookmarked' : ''} ${selSet.has(p.id) ? 'selected' : ''}" data-page="${p.id}">
+            <div class="thumb-paper-wrap" data-act="thumb-click" data-page="${p.id}">
+              ${renderPaper(p.kind)}
+              <div class="thumb-sel-overlay"></div>
+              <div class="sn-check">${selSet.has(p.id) ? svg('checkWhite', 12) : ''}</div>
+              <button class="bm-btn" data-act="bookmark" data-page="${p.id}" title="${p.bookmarked ? '取消收藏' : '收藏'}">
+                <span class="bm-badge">
+                  <span class="bm-icon-off">${svg('bookmark', 15)}</span>
+                  <span class="bm-icon-on">${svg('bookmark-on', 15)}</span>
+                </span>
+              </button>
+            </div>
+            <div class="thumb-foot">
+              <span class="thumb-page-num">Page ${p.id}</span>
+              <button class="thumb-more-btn" data-act="page-menu" data-page="${p.id}" title="页面菜单">
+                <span class="hit-vis">${svg('chevron', 14)}</span>
+              </button>
+            </div>
+          </div>
+        `).join('')}
+      </div>`;
+
+  const dockHTML = `
+    <div class="add-page-dock">
+      <button class="add-page-btn" data-act="add-page">${svg('add-page', 16)}<span>加一页</span></button>
+    </div>`;
+
+  return `
+    <div class="sidebar-shell theme-${theme}" ${interactiveId ? `id="${interactiveId}"` : ''}>
+      <div class="sn-tabs">
+        <div class="sn-tab active">Pages</div>
+        <div class="sn-tab">Layers</div>
+      </div>
+      <div class="${panelCls}">
+        <div class="panel-header">${headerHTML}</div>
+        ${actionRowHTML}
+        ${pasteRowHTML}
+        ${listHTML}
+        ${dockHTML}
+        ${interactiveId ? `<div class="sn-menu floating" data-role="menu"></div><div class="sn-toast" data-role="toast"></div>` : ''}
+      </div>
+    </div>`;
+}
+
+/* =========================================================
+   渲染工具栏（笔的展开与收起）
+   ========================================================= */
+const PEN_COLORS = ['#E52521', '#1A56E8', '#1B1B1B'];
+const HL_COLORS  = ['#F6A5A5', '#FFF033', '#A6A8FA'];
+const TX_COLORS  = ['#FFF033', '#A6F0B4', '#F6A5A5'];
+
+function buildToolbarHTML(opts) {
+  const {
+    theme = 'light',
+    activeTool = 'pen',       // pen | hl | eraser | texthl | lasso | image
+    expandedTool = null,      // pen | hl | eraser | texthl | null
+    penColor = '#1B1B1B',
+    penSize = 0,
+    penDashed = false,
+    hlColor = '#FFF033',
+    hlSize = 0,
+    hlDashed = false,
+    eraserSize = 0,
+    txColor = '#FFF033',
+    interactive = false
+  } = opts;
+
+  const isDark = theme === 'dark';
+
+  function colorDots(list, current, toolKey) {
+    return `<div class="sn-colors">
+      ${list.map(c => {
+        const ring = (c === '#1B1B1B' && isDark) ? '#ECECEC' : (hexLuminance(c) > 0.72 && !isDark ? '#8A9099' : c);
+        return `<button class="sn-color-dot ${c === current ? 'selected' : ''}" data-tact="color" data-tool="${toolKey}" data-val="${c}" style="--c:${c};--ring:${ring}" title="颜色 ${c}"><i></i></button>`;
+      }).join('')}
+    </div>`;
+  }
+
+  function sizeDots(current, dotColor, toolKey) {
+    const sizes = [6, 9, 12];
+    const ring = (dotColor === '#1B1B1B' && isDark) ? '#ECECEC' : (hexLuminance(dotColor) > 0.72 && !isDark ? '#8A9099' : dotColor);
+    const fill = (dotColor === '#1B1B1B' && isDark) ? '#ECECEC' : dotColor;
+    return `<div class="sn-sizes">
+      ${sizes.map((s, idx) => `
+        <button class="sn-size-dot ${idx === current ? 'selected' : ''}" data-tact="size" data-tool="${toolKey}" data-val="${idx}" style="--dot-c:${fill};--dot-ring:${ring}" title="粗细 ${idx + 1}">
+          <i style="width:${s}px;height:${s}px;"></i>
+        </button>
+      `).join('')}
+    </div>`;
+  }
+
+  function dashBtn(isDashed, toolKey) {
+    return `<button class="dash-toggle ${isDashed ? 'dashed' : ''}" data-tact="dash" data-tool="${toolKey}" title="切换实线 / 虚线">
+      ${svg(isDashed ? 'line-dashed' : 'line-solid', 16)}
+      <span>${isDashed ? '虚线' : '实线'}</span>
+    </button>`;
+  }
+
+  const penExp = expandedTool === 'pen';
+  const hlExp = expandedTool === 'hl';
+  const erExp = expandedTool === 'eraser';
+  const txExp = expandedTool === 'texthl';
+
+  return `
+    <div class="toolbar-bar theme-${theme}" ${interactive ? 'data-interactive-tb="1"' : ''}>
+      <!-- 钢笔 -->
+      <div class="pen-capsule kind-pen ${activeTool === 'pen' ? 'active' : ''} ${penExp ? 'expanded' : ''}" data-capsule="pen">
+        <button class="pen-trigger" data-tact="tool" data-tool="pen" title="钢笔">
+          ${svg('snPen', 19, 'sn-tool-svg')}
+          ${renderSwatchBar(penColor, penDashed, isDark)}
+        </button>
+        <div class="pen-drawer">
+          ${colorDots(PEN_COLORS, penColor, 'pen')}
+          <span class="pen-vsep"></span>
+          ${sizeDots(penSize, penColor, 'pen')}
+          <span class="pen-vsep"></span>
+          ${dashBtn(penDashed, 'pen')}
+        </div>
+      </div>
+
+      <!-- 荧光笔 -->
+      <div class="pen-capsule kind-hl ${activeTool === 'hl' ? 'active' : ''} ${hlExp ? 'expanded' : ''}" data-capsule="hl">
+        <button class="pen-trigger" data-tact="tool" data-tool="hl" title="荧光笔">
+          ${svg('snHighlighter', 19, 'sn-tool-svg')}
+          ${renderSwatchBar(hlColor, hlDashed, isDark)}
+        </button>
+        <div class="pen-drawer">
+          ${colorDots(HL_COLORS, hlColor, 'hl')}
+          <span class="pen-vsep"></span>
+          ${sizeDots(hlSize, hlColor, 'hl')}
+          <span class="pen-vsep"></span>
+          ${dashBtn(hlDashed, 'hl')}
+        </div>
+      </div>
+
+      <!-- 橡皮 -->
+      <div class="pen-capsule kind-eraser ${activeTool === 'eraser' ? 'active' : ''} ${erExp ? 'expanded' : ''}" data-capsule="eraser">
+        <button class="pen-trigger" data-tact="tool" data-tool="eraser" title="橡皮">
+          ${svg('snEraser', 19)}
+        </button>
+        <div class="pen-drawer">
+          <div class="sn-colors">
+            <button class="sn-size-dot selected" style="--dot-ring:var(--accent);" title="擦笔迹">${svg('snEraser', 14)}</button>
+            <button class="sn-size-dot" title="局部擦除">${svg('snLasso', 14)}</button>
+          </div>
+          <span class="pen-vsep"></span>
+          ${sizeDots(eraserSize, '#8A9099', 'eraser')}
+          <span class="pen-vsep"></span>
+          <button class="tb-btn" style="width:28px;height:28px;" title="清空">${svg('trash', 15)}</button>
+        </div>
+      </div>
+
+      <!-- 文字高亮 -->
+      <div class="pen-capsule kind-texthl ${activeTool === 'texthl' ? 'active' : ''} ${txExp ? 'expanded' : ''}" data-capsule="texthl">
+        <button class="pen-trigger" data-tact="tool" data-tool="texthl" title="文字高亮">
+          ${svg('snTextHl', 18, 'sn-tool-svg')}
+          ${renderSwatchBar(txColor, false, isDark)}
+        </button>
+        <div class="pen-drawer">
+          ${colorDots(TX_COLORS, txColor, 'texthl')}
+        </div>
+      </div>
+
+      <span class="tb-divider"></span>
+      <button class="tb-btn" data-tact="other" data-tool="line" title="直线">${svg('snLine', 19)}</button>
+      <button class="tb-btn" data-tact="other" data-tool="shape" title="画图形">${svg('snShape', 19)}</button>
+      <button class="tb-btn ${activeTool === 'lasso' ? 'active' : ''}" data-tact="other" data-tool="lasso" title="套索">${svg('snLasso', 19)}</button>
+      <button class="tb-text-toggle checked" title="套索范围">包含图片</button>
+      <button class="tb-btn ${activeTool === 'image' ? 'active' : ''}" data-tact="other" data-tool="image" title="图片">${svg('snImage', 19)}</button>
+      <span class="tb-divider"></span>
+      <button class="tb-btn" title="撤销">${svg('snUndo', 18)}</button>
+      <button class="tb-btn" title="重做">${svg('snRedo', 18)}</button>
+    </div>`;
+}
+
+/* =========================================================
+   静态对照渲染
+   ========================================================= */
+function addSpecimen(container, title, meta, html) {
+  const wrap = document.createElement('div');
+  wrap.className = 'specimen';
+  wrap.innerHTML = `<div class="specimen-label"><b>${title}</b><span>${meta}</span></div>${html}`;
+  container.appendChild(wrap);
+}
+
+const lightPanelsEl = document.getElementById('staticLightPanels');
+addSpecimen(lightPanelsEl, '平时（默认）', '202 宽 · 含白纸/密字/深色 PDF', buildSidebarHTML({ theme: 'light', width: 202 }));
+addSpecimen(lightPanelsEl, '选择页面', '202 宽 · 已选 2 页', buildSidebarHTML({ theme: 'light', width: 202, selecting: true, selectedIds: [1, 3] }));
+addSpecimen(lightPanelsEl, '有粘贴条', '202 宽 · 跨窗口可贴', buildSidebarHTML({ theme: 'light', width: 202, pasteCount: 2, pasteAfter: 3 }));
+addSpecimen(lightPanelsEl, '只看收藏', '202 宽 · 隐藏加一页', buildSidebarHTML({ theme: 'light', width: 202, favOnly: true }));
+addSpecimen(lightPanelsEl, '收藏为空', '202 宽 · 空态引导', buildSidebarHTML({
+  theme: 'light', width: 202, favOnly: true,
+  pages: SAMPLE_PAGES.map(p => ({ ...p, bookmarked: false }))
+}));
+addSpecimen(lightPanelsEl, '最窄 156 · 平时', '156 宽 · 标题不裁字', buildSidebarHTML({ theme: 'light', width: 156 }));
+addSpecimen(lightPanelsEl, '最窄 156 · 多选', '156 宽 · 操作行只留图标', buildSidebarHTML({ theme: 'light', width: 156, selecting: true, selectedIds: [1, 3] }));
+addSpecimen(lightPanelsEl, '两列宽栏', '380 宽 · 双列缩略图', buildSidebarHTML({ theme: 'light', width: 380 }));
+
+const darkPanelsEl = document.getElementById('staticDarkPanels');
+addSpecimen(darkPanelsEl, '深色 · 平时', '202 宽', buildSidebarHTML({ theme: 'dark', width: 202 }));
+addSpecimen(darkPanelsEl, '深色 · 选择页面', '202 宽 · 已选 2 页', buildSidebarHTML({ theme: 'dark', width: 202, selecting: true, selectedIds: [1, 3] }));
+addSpecimen(darkPanelsEl, '深色 · 有粘贴条', '202 宽', buildSidebarHTML({ theme: 'dark', width: 202, pasteCount: 2, pasteAfter: 3 }));
+
+/* 四处菜单样式静态对照 */
+function buildMenuSet(theme) {
+  return `
+    <div class="menu-box theme-${theme}">
+      <div class="specimen">
+        <div class="specimen-label"><b>⋯ 菜单</b></div>
+        <div class="sn-menu">
+          <button class="sn-menu-item">选择页面</button>
+          <div class="sn-menu-sep"></div>
+          <button class="sn-menu-item">粘贴 2 页到第 3 页后面</button>
+        </div>
+      </div>
+      <div class="specimen">
+        <div class="specimen-label"><b>筛选菜单</b></div>
+        <div class="sn-menu">
+          <button class="sn-menu-item checked"><span class="sn-menu-dot"></span><span>全部页面</span></button>
+          <button class="sn-menu-item"><span class="sn-menu-dot"></span><span>只看收藏</span></button>
+        </div>
+      </div>
+      <div class="specimen">
+        <div class="specimen-label"><b>单页 ⌄ 菜单</b></div>
+        <div class="sn-menu">
+          <button class="sn-menu-item">取消收藏</button>
+          <button class="sn-menu-item">复制</button>
+          <button class="sn-menu-item">粘贴 2 页到后面</button>
+          <button class="sn-menu-item">旋转 90°</button>
+          <button class="sn-menu-item">导出…</button>
+          <div class="sn-menu-sep"></div>
+          <button class="sn-menu-item danger">删除</button>
+        </div>
+      </div>
+      <div class="specimen">
+        <div class="specimen-label"><b>多选「更多」菜单</b></div>
+        <div class="sn-menu">
+          <button class="sn-menu-item">收藏</button>
+          <button class="sn-menu-item">按页码选…</button>
+          <div class="sn-menu-sep"></div>
+          <button class="sn-menu-item danger">删除</button>
+        </div>
+      </div>
+    </div>`;
+}
+document.getElementById('staticMenus').innerHTML = buildMenuSet('light') + buildMenuSet('dark');
+
+/* 工具栏静态对照（亮色 & 深色） */
+function renderStaticToolbars(targetId, theme) {
+  const el = document.getElementById(targetId);
+  const items = [
+    ['钢笔收起（黑实线）', buildToolbarHTML({ theme, activeTool: 'pen', expandedTool: null, penColor: '#1B1B1B', penDashed: false, hlColor: '#FFF033' })],
+    ['钢笔收起（红虚线）', buildToolbarHTML({ theme, activeTool: 'pen', expandedTool: null, penColor: '#E52521', penDashed: true,  hlColor: '#F6A5A5' })],
+    ['钢笔展开（实线）',   buildToolbarHTML({ theme, activeTool: 'pen', expandedTool: 'pen', penColor: '#1B1B1B', penDashed: false })],
+    ['钢笔展开（虚线）',   buildToolbarHTML({ theme, activeTool: 'pen', expandedTool: 'pen', penColor: '#1A56E8', penDashed: true })],
+    ['荧光笔收起（亮黄浅色笔）', buildToolbarHTML({ theme, activeTool: 'hl', expandedTool: null, penColor: '#1B1B1B', hlColor: '#FFF033', hlDashed: false })],
+    ['荧光笔收起（浅粉虚线笔）', buildToolbarHTML({ theme, activeTool: 'hl', expandedTool: null, penColor: '#1B1B1B', hlColor: '#F6A5A5', hlDashed: true })],
+    ['荧光笔展开',         buildToolbarHTML({ theme, activeTool: 'hl', expandedTool: 'hl', hlColor: '#F6A5A5', hlDashed: false })],
+  ];
+  items.forEach(([label, html]) => {
+    const row = document.createElement('div');
+    row.className = 'specimen';
+    row.innerHTML = `<div class="specimen-label"><span>${label}</span></div>${html}`;
+    el.appendChild(row);
+  });
+}
+renderStaticToolbars('staticLightToolbars', 'light');
+renderStaticToolbars('staticDarkToolbars', 'dark');
+
+/* 图标总览 */
+const ICON_META = [
+  ['more.svg', 'more', '标题行 ⋯ / 多选更多'],
+  ['bookmark.svg', 'bookmark', '缩略图未收藏'],
+  ['bookmark-on.svg', 'bookmark-on', '缩略图已收藏'],
+  ['chevron.svg', 'chevron', '筛选 / 单页菜单 ⌄'],
+  ['copy.svg', 'copy', '多选 · 复制'],
+  ['rotate.svg', 'rotate', '多选 · 旋转 90°'],
+  ['export.svg', 'export', '多选 · 导出'],
+  ['trash.svg', 'trash', '删除（菜单警示色）'],
+  ['paste.svg', 'paste', '粘贴条图标'],
+  ['close.svg', 'close', '粘贴条收起 ✕'],
+  ['line-solid.svg', 'line-solid', '笔胶囊 · 实线'],
+  ['line-dashed.svg', 'line-dashed', '笔胶囊 · 虚线'],
+];
+document.getElementById('iconGallery').innerHTML = ICON_META.map(([file, key, use]) => `
+  <div class="icon-cell">
+    <div>
+      <div class="icon-name">${file}</div>
+      <div class="icon-sub">${use}</div>
+    </div>
+    <div class="icon-swatches">
+      <span class="icon-chip l" title="亮色 18px">${svg(key, 18)}</span>
+      <span class="icon-chip d" title="深色 18px">${svg(key, 18)}</span>
+    </div>
+  </div>
+`).join('');
+
+/* =========================================================
+   交互演示 1：页面栏实时状态机
+   ========================================================= */
+const pgState = {
+  theme: 'light',
+  width: 202,
+  selecting: false,
+  selected: new Set(),
+  pasteCount: 0,
+  pasteAfter: 3,
+  favOnly: false,
+  pages: SAMPLE_PAGES.map(p => ({ ...p })),
+  openMenu: null,
+  toastTimer: null
+};
+
+const pgHost = document.getElementById('pgSidebarHost');
+const pgStatus = document.getElementById('pgSidebarStatus');
+
+function showToast(text) {
+  const toast = pgHost.querySelector('[data-role="toast"]');
+  if (!toast) return;
+  toast.textContent = text;
+  toast.classList.add('show');
+  clearTimeout(pgState.toastTimer);
+  pgState.toastTimer = setTimeout(() => toast.classList.remove('show'), 2200);
+}
+
+function renderPgSidebar(preserveBars = false) {
+  const prevActionOpen = pgHost.querySelector('.action-bar-wrap')?.classList.contains('open');
+  const prevPasteOpen = pgHost.querySelector('.paste-bar-wrap')?.classList.contains('open');
+
+  pgHost.innerHTML = buildSidebarHTML({
+    theme: pgState.theme,
+    width: pgState.width,
+    selecting: pgState.selecting,
+    selectedIds: [...pgState.selected],
+    pasteCount: pgState.pasteCount,
+    pasteAfter: pgState.pasteAfter,
+    favOnly: pgState.favOnly,
+    pages: pgState.pages,
+    interactiveId: 'pgSidebarInteractive'
+  });
+
+  if (preserveBars) {
+    const aw = pgHost.querySelector('.action-bar-wrap');
+    const pw = pgHost.querySelector('.paste-bar-wrap');
+    if (aw && prevActionOpen !== pgState.selecting) {
+      aw.classList.toggle('open', prevActionOpen);
+      aw.offsetHeight;
+      aw.classList.toggle('open', pgState.selecting);
+    }
+    const wantPaste = !pgState.selecting && pgState.pasteCount > 0;
+    if (pw && prevPasteOpen !== wantPaste) {
+      pw.classList.toggle('open', prevPasteOpen);
+      pw.offsetHeight;
+      pw.classList.toggle('open', wantPaste);
+    }
+  }
+}
+
+function openFloatingMenu(anchorEl, itemsHTML, alignRight = false) {
+  const menu = pgHost.querySelector('[data-role="menu"]');
+  const panel = pgHost.querySelector('.page-panel');
+  if (!menu || !panel) return;
+  menu.innerHTML = itemsHTML;
+  const pr = panel.getBoundingClientRect();
+  const ar = anchorEl.getBoundingClientRect();
+  let top = ar.bottom - pr.top + 4;
+  menu.style.left = alignRight ? 'auto' : Math.max(6, ar.left - pr.left) + 'px';
+  menu.style.right = alignRight ? Math.max(6, pr.right - ar.right) + 'px' : 'auto';
+  menu.style.top = top + 'px';
+  menu.classList.add('show');
+  // 防止菜单超出底边
+  const mr = menu.getBoundingClientRect();
+  if (mr.bottom > pr.bottom - 6) {
+    menu.style.top = Math.max(46, ar.top - pr.top - mr.height - 4) + 'px';
+  }
+}
+
+function closeFloatingMenu() {
+  const menu = pgHost.querySelector('[data-role="menu"]');
+  if (menu) menu.classList.remove('show');
+  pgState.openMenu = null;
+}
+
+pgHost.addEventListener('click', (e) => {
+  const mItem = e.target.closest('[data-mact]');
+  if (mItem) {
+    e.stopPropagation();
+    const act = mItem.dataset.mact;
+    const pid = Number(mItem.dataset.page || 0);
+    closeFloatingMenu();
+    if (act === 'enter-select') {
+      pgState.selecting = true;
+      pgState.selected.clear();
+      renderPgSidebar(true);
+      pgStatus.textContent = '已进入「选择页面」：操作行 160ms 展开，点任意缩略图选中或取消。';
+    } else if (act === 'paste-from-menu') {
+      pgState.pasteCount = 0;
+      renderPgSidebar(true);
+      showToast('已粘贴 2 页到第 ' + pgState.pasteAfter + ' 页后面');
+      pgStatus.textContent = '已粘贴 2 页，粘贴条 130ms 收起（⋯ 菜单仍可再次粘贴）。';
+    } else if (act === 'filter-all') {
+      pgState.favOnly = false;
+      renderPgSidebar(false);
+      pgStatus.textContent = '筛选：全部页面。';
+    } else if (act === 'filter-fav') {
+      pgState.favOnly = true;
+      renderPgSidebar(false);
+      pgStatus.textContent = '筛选：只看收藏（隐藏「加一页」）。';
+    } else if (act === 'page-fav') {
+      const p = pgState.pages.find(x => x.id === pid);
+      if (p) { p.bookmarked = !p.bookmarked; renderPgSidebar(false); }
+    } else if (act === 'page-copy') {
+      pgState.pasteCount = 1;
+      renderPgSidebar(true);
+      showToast('已复制第 ' + pid + ' 页');
+    } else if (act === 'page-rotate') {
+      showToast('已旋转第 ' + pid + ' 页 90°');
+    } else if (act === 'page-export') {
+      showToast('导出第 ' + pid + ' 页…');
+    } else if (act === 'page-delete') {
+      showToast('已删除第 ' + pid + ' 页');
+    } else if (act === 'batch-fav') {
+      pgState.pages.forEach(p => { if (pgState.selected.has(p.id)) p.bookmarked = true; });
+      pgState.selecting = false;
+      pgState.selected.clear();
+      renderPgSidebar(true);
+      showToast('已收藏所选页面');
+    } else if (act === 'batch-range') {
+      pgState.selected = new Set([1, 2, 3]);
+      renderPgSidebar(false);
+      showToast('按页码选中 1-3 页');
+    } else if (act === 'batch-delete') {
+      const n = pgState.selected.size;
+      pgState.selecting = false;
+      pgState.selected.clear();
+      renderPgSidebar(true);
+      showToast('已删除 ' + n + ' 页');
+    }
+    return;
+  }
+
+  const btn = e.target.closest('[data-act]');
+  if (!btn) { closeFloatingMenu(); return; }
+  const act = btn.dataset.act;
+  const pid = Number(btn.dataset.page || 0);
+
+  if (act === 'more-menu') {
+    e.stopPropagation();
+    if (pgState.openMenu === 'more') { closeFloatingMenu(); return; }
+    pgState.openMenu = 'more';
+    const pasteItem = pgState.pasteCount > 0
+      ? `<div class="sn-menu-sep"></div><button class="sn-menu-item" data-mact="paste-from-menu">粘贴 ${pgState.pasteCount} 页到第 ${pgState.pasteAfter} 页后面</button>`
+      : '';
+    openFloatingMenu(btn, `<button class="sn-menu-item" data-mact="enter-select">选择页面</button>${pasteItem}`);
+    return;
+  }
+
+  if (act === 'filter-menu') {
+    e.stopPropagation();
+    if (pgState.openMenu === 'filter') { closeFloatingMenu(); return; }
+    pgState.openMenu = 'filter';
+    openFloatingMenu(btn, `
+      <button class="sn-menu-item ${!pgState.favOnly ? 'checked' : ''}" data-mact="filter-all"><span class="sn-menu-dot"></span><span>全部页面</span></button>
+      <button class="sn-menu-item ${pgState.favOnly ? 'checked' : ''}" data-mact="filter-fav"><span class="sn-menu-dot"></span><span>只看收藏</span></button>
+    `);
+    return;
+  }
+
+  if (act === 'page-menu') {
+    e.stopPropagation();
+    const p = pgState.pages.find(x => x.id === pid);
+    pgState.openMenu = 'page-' + pid;
+    const pasteOpt = pgState.pasteCount > 0
+      ? `<button class="sn-menu-item" data-mact="paste-from-menu">粘贴 ${pgState.pasteCount} 页到后面</button>` : '';
+    openFloatingMenu(btn, `
+      <button class="sn-menu-item" data-mact="page-fav" data-page="${pid}">${p && p.bookmarked ? '取消收藏' : '收藏'}</button>
+      <button class="sn-menu-item" data-mact="page-copy" data-page="${pid}">复制</button>
+      ${pasteOpt}
+      <button class="sn-menu-item" data-mact="page-rotate" data-page="${pid}">旋转 90°</button>
+      <button class="sn-menu-item" data-mact="page-export" data-page="${pid}">导出…</button>
+      <div class="sn-menu-sep"></div>
+      <button class="sn-menu-item danger" data-mact="page-delete" data-page="${pid}">删除</button>
+    `, true);
+    return;
+  }
+
+  if (act === 'batch-more') {
+    e.stopPropagation();
+    const dis = pgState.selected.size === 0 ? 'disabled' : '';
+    openFloatingMenu(btn, `
+      <button class="sn-menu-item" data-mact="batch-fav" ${dis}>收藏</button>
+      <button class="sn-menu-item" data-mact="batch-range">按页码选…</button>
+      <div class="sn-menu-sep"></div>
+      <button class="sn-menu-item danger" data-mact="batch-delete" ${dis}>删除</button>
+    `, true);
+    return;
+  }
+
+  closeFloatingMenu();
+
+  if (act === 'bookmark') {
+    e.stopPropagation();
+    const p = pgState.pages.find(x => x.id === pid);
+    if (!p) return;
+    p.bookmarked = !p.bookmarked;
+    // 原地切 class 以播放 120ms/100ms 书签动效
+    const itemEl = btn.closest('.thumb-item');
+    if (itemEl && !pgState.favOnly) {
+      itemEl.classList.toggle('bookmarked', p.bookmarked);
+    } else {
+      renderPgSidebar(false);
+    }
+    pgStatus.textContent = p.bookmarked
+      ? `第 ${pid} 页已收藏（120ms 实心确认缩放 0.90→1.00，无回弹）。`
+      : `第 ${pid} 页已取消收藏（100ms 淡出回空心）。`;
+    return;
+  }
+
+  if (act === 'thumb-click') {
+    if (pgState.selecting) {
+      const itemEl = btn.closest('.thumb-item');
+      if (pgState.selected.has(pid)) pgState.selected.delete(pid);
+      else pgState.selected.add(pid);
+      // 原地切换选中层以播放 100ms 淡蓝反馈，同步顶部计数与按钮禁用态
+      if (itemEl) {
+        const isSel = pgState.selected.has(pid);
+        itemEl.classList.toggle('selected', isSel);
+        const chk = itemEl.querySelector('.sn-check');
+        if (chk) chk.innerHTML = isSel ? svg('checkWhite', 12) : '';
+      }
+      const shown = pgState.favOnly ? pgState.pages.filter(p => p.bookmarked) : pgState.pages;
+      const allSel = shown.length > 0 && shown.every(p => pgState.selected.has(p.id));
+      const cntEl = pgHost.querySelector('.sel-count');
+      const allEl = pgHost.querySelector('.sel-all-btn');
+      if (cntEl) cntEl.textContent = `已选 ${pgState.selected.size} 页`;
+      if (allEl) allEl.textContent = allSel ? '全不选' : '全选';
+      pgHost.querySelectorAll('[data-act="batch-copy"],[data-act="batch-rotate"],[data-act="batch-export"]')
+        .forEach(b => b.disabled = pgState.selected.size === 0);
+      pgStatus.textContent = `已选 ${pgState.selected.size} 页（100ms 淡蓝遮罩 + 蓝边反馈，纸面不缩放）。`;
+    } else {
+      pgState.pages.forEach(p => p.current = (p.id === pid));
+      pgState.pasteAfter = pid;
+      renderPgSidebar(false);
+      pgStatus.textContent = `当前页切换至第 ${pid} 页。`;
+    }
+    return;
+  }
+
+  if (act === 'toggle-all') {
+    const shown = pgState.favOnly ? pgState.pages.filter(p => p.bookmarked) : pgState.pages;
+    const allSel = shown.length > 0 && shown.every(p => pgState.selected.has(p.id));
+    if (allSel) pgState.selected.clear();
+    else shown.forEach(p => pgState.selected.add(p.id));
+    renderPgSidebar(false);
+    return;
+  }
+
+  if (act === 'done') {
+    pgState.selecting = false;
+    pgState.selected.clear();
+    renderPgSidebar(true);
+    pgStatus.textContent = '已退出选择页面（操作行 130ms 收起）。';
+    return;
+  }
+
+  if (act === 'batch-copy') {
+    pgState.pasteCount = pgState.selected.size;
+    pgState.selecting = false;
+    pgState.selected.clear();
+    renderPgSidebar(true);
+    showToast(`已复制 ${pgState.pasteCount} 页`);
+    pgStatus.textContent = `已复制 ${pgState.pasteCount} 页：多选退出后粘贴条 160ms 出现。`;
+    return;
+  }
+
+  if (act === 'batch-rotate') {
+    showToast(`已旋转 ${pgState.selected.size} 页 90°`);
+    return;
+  }
+
+  if (act === 'batch-export') {
+    showToast(`导出 ${pgState.selected.size} 页…`);
+    return;
+  }
+
+  if (act === 'paste-now') {
+    const n = pgState.pasteCount;
+    pgState.pasteCount = 0;
+    renderPgSidebar(true);
+    showToast(`已粘贴 ${n} 页到第 ${pgState.pasteAfter} 页后面`);
+    pgStatus.textContent = '粘贴完成，粘贴条 130ms 收起。';
+    return;
+  }
+
+  if (act === 'paste-dismiss') {
+    pgState.pasteCount = 0;
+    renderPgSidebar(true);
+    pgStatus.textContent = '已收起粘贴条（130ms），⋯ 菜单里仍可再贴。';
+    return;
+  }
+
+  if (act === 'add-page') {
+    const nextId = pgState.pages.length + 1;
+    pgState.pages.push({ id: nextId, kind: 'ruled', bookmarked: false, current: false });
+    renderPgSidebar(false);
+    showToast(`已添加第 ${nextId} 页`);
+  }
+});
+
+document.addEventListener('click', (e) => {
+  if (!pgHost.contains(e.target)) closeFloatingMenu();
+});
+
+document.getElementById('pgThemeGroup').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-theme]');
+  if (!b) return;
+  pgState.theme = b.dataset.theme;
+  e.currentTarget.querySelectorAll('.ctrl-btn').forEach(x => x.classList.toggle('active', x === b));
+  renderPgSidebar(false);
+});
+
+document.getElementById('pgWidthGroup').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-w]');
+  if (!b) return;
+  pgState.width = Number(b.dataset.w);
+  e.currentTarget.querySelectorAll('.ctrl-btn').forEach(x => x.classList.toggle('active', x === b));
+  renderPgSidebar(false);
+});
+
+document.getElementById('pgCopySim').addEventListener('click', () => {
+  pgState.selecting = false;
+  pgState.pasteCount = 2;
+  renderPgSidebar(true);
+  pgStatus.textContent = '已模拟复制 2 页：粘贴条 160ms 平滑展开。';
+});
+
+document.getElementById('pgReducedMotion').addEventListener('click', (e) => {
+  const on = document.getElementById('rootSheet').classList.toggle('reduced-motion');
+  e.currentTarget.classList.toggle('on', on);
+  pgStatus.textContent = on ? '已模拟 Windows 关闭「动画效果」：全部动效 0ms 直切。' : '已恢复标准动效时长。';
+});
+
+renderPgSidebar(false);
+
+/* =========================================================
+   交互演示 2：工具栏笔展开收起实时状态机（含 5 秒定时与悬停保活）
+   ========================================================= */
+const tbState = {
+  theme: 'light',
+  activeTool: 'pen',
+  expandedTool: null,
+  penColor: '#1B1B1B',
+  penSize: 0,
+  penDashed: false,
+  hlColor: '#FFF033',
+  hlSize: 0,
+  hlDashed: false,
+  eraserSize: 0,
+  txColor: '#FFF033',
+  hoveringCapsule: false,
+  autoTimer: null
+};
+
+const tbHost = document.getElementById('pgToolbarHost');
+const tbStatus = document.getElementById('pgToolbarStatus');
+
+function scheduleAutoCollapse() {
+  clearTimeout(tbState.autoTimer);
+  if (!tbState.expandedTool || tbState.hoveringCapsule) return;
+  tbState.autoTimer = setTimeout(() => {
+    if (tbState.hoveringCapsule) return;
+    tbState.expandedTool = null;
+    syncToolbarDOM();
+    tbStatus.textContent = '5 秒无操作，笔已自动收起（150ms），底部小横线保留当前颜色与线型。';
+  }, 5000);
+}
+
+function renderInteractiveToolbar() {
+  tbHost.innerHTML = buildToolbarHTML({ ...tbState, interactive: true });
+}
+
+/* 原地更新 DOM 类与属性，确保 width 180ms/150ms CSS 过渡流畅播放 */
+function syncToolbarDOM() {
+  const bar = tbHost.querySelector('.toolbar-bar');
+  if (!bar) { renderInteractiveToolbar(); return; }
+  bar.classList.toggle('theme-light', tbState.theme === 'light');
+  bar.classList.toggle('theme-dark', tbState.theme === 'dark');
+
+  const isDark = tbState.theme === 'dark';
+  ['pen', 'hl', 'eraser', 'texthl'].forEach(k => {
+    const cap = bar.querySelector(`[data-capsule="${k}"]`);
+    if (!cap) return;
+    cap.classList.toggle('active', tbState.activeTool === k);
+    cap.classList.toggle('expanded', tbState.expandedTool === k);
+  });
+
+  bar.querySelectorAll('[data-tact="other"]').forEach(b => {
+    b.classList.toggle('active', tbState.activeTool === b.dataset.tool);
+  });
+
+  // 更新钢笔/荧光笔/文字高亮的底条与选中点
+  const penBar = bar.querySelector('[data-capsule="pen"] .pen-swatch-bar');
+  if (penBar) penBar.outerHTML = renderSwatchBar(tbState.penColor, tbState.penDashed, isDark);
+  const hlBar = bar.querySelector('[data-capsule="hl"] .pen-swatch-bar');
+  if (hlBar) hlBar.outerHTML = renderSwatchBar(tbState.hlColor, tbState.hlDashed, isDark);
+  const txBar = bar.querySelector('[data-capsule="texthl"] .pen-swatch-bar');
+  if (txBar) txBar.outerHTML = renderSwatchBar(tbState.txColor, false, isDark);
+
+  // 更新色点、粗细点（含颜色同步）、实/虚线状态
+  bar.querySelectorAll('[data-tact="color"]').forEach(dot => {
+    const t = dot.dataset.tool, v = dot.dataset.val;
+    const cur = t === 'pen' ? tbState.penColor : (t === 'hl' ? tbState.hlColor : tbState.txColor);
+    const ring = (v === '#1B1B1B' && isDark) ? '#ECECEC' : (hexLuminance(v) > 0.72 && !isDark ? '#8A9099' : v);
+    dot.style.setProperty('--ring', ring);
+    dot.classList.toggle('selected', cur === v);
+  });
+  bar.querySelectorAll('[data-tact="size"]').forEach(dot => {
+    const t = dot.dataset.tool, v = Number(dot.dataset.val);
+    const cur = t === 'pen' ? tbState.penSize : (t === 'hl' ? tbState.hlSize : tbState.eraserSize);
+    const rawC = t === 'pen' ? tbState.penColor : (t === 'hl' ? tbState.hlColor : '#8A9099');
+    const fill = (rawC === '#1B1B1B' && isDark) ? '#ECECEC' : rawC;
+    const ring = (rawC === '#1B1B1B' && isDark) ? '#ECECEC' : (hexLuminance(rawC) > 0.72 && !isDark ? '#8A9099' : rawC);
+    dot.style.setProperty('--dot-c', fill);
+    dot.style.setProperty('--dot-ring', ring);
+    dot.classList.toggle('selected', cur === v);
+  });
+  bar.querySelectorAll('[data-tact="dash"]').forEach(btn => {
+    const t = btn.dataset.tool;
+    const dashed = t === 'pen' ? tbState.penDashed : tbState.hlDashed;
+    btn.classList.toggle('dashed', dashed);
+    btn.innerHTML = `${svg(dashed ? 'line-dashed' : 'line-solid', 16)}<span>${dashed ? '虚线' : '实线'}</span>`;
+  });
+}
+
+tbHost.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-tact]');
+  if (!btn) return;
+  const act = btn.dataset.tact;
+  const tool = btn.dataset.tool;
+
+  if (act === 'tool') {
+    if (tbState.expandedTool === tool) {
+      tbState.expandedTool = null;
+      tbStatus.textContent = '再次点击图标：立刻收起（150ms）。';
+    } else {
+      tbState.activeTool = tool;
+      tbState.expandedTool = tool;
+      tbStatus.textContent = '已向右展开（180ms），右侧按钮平滑让位；5 秒无操作自动收起。';
+    }
+    syncToolbarDOM();
+    scheduleAutoCollapse();
+    return;
+  }
+
+  if (act === 'other') {
+    tbState.activeTool = tool;
+    tbState.expandedTool = null;
+    syncToolbarDOM();
+    clearTimeout(tbState.autoTimer);
+    tbStatus.textContent = '已切到其他工具，笔立刻收起（150ms）。';
+    return;
+  }
+
+  if (act === 'color') {
+    if (tool === 'pen') tbState.penColor = btn.dataset.val;
+    if (tool === 'hl') tbState.hlColor = btn.dataset.val;
+    if (tool === 'texthl') tbState.txColor = btn.dataset.val;
+    syncToolbarDOM();
+    scheduleAutoCollapse();
+    tbStatus.textContent = `已换色 ${btn.dataset.val}（收起后底部横条同步显示）。`;
+    return;
+  }
+
+  if (act === 'size') {
+    const v = Number(btn.dataset.val);
+    if (tool === 'pen') tbState.penSize = v;
+    if (tool === 'hl') tbState.hlSize = v;
+    if (tool === 'eraser') tbState.eraserSize = v;
+    syncToolbarDOM();
+    scheduleAutoCollapse();
+    return;
+  }
+
+  if (act === 'dash') {
+    if (tool === 'pen') tbState.penDashed = !tbState.penDashed;
+    if (tool === 'hl') tbState.hlDashed = !tbState.hlDashed;
+    syncToolbarDOM();
+    scheduleAutoCollapse();
+    const isD = tool === 'pen' ? tbState.penDashed : tbState.hlDashed;
+    tbStatus.textContent = `已切换为「${isD ? '虚线' : '实线'}」（收起后底部横条同步为${isD ? '三段虚线' : '实线'}）。`;
+  }
+});
+
+tbHost.addEventListener('mouseover', (e) => {
+  if (e.target.closest('.pen-capsule.expanded')) {
+    tbState.hoveringCapsule = true;
+    clearTimeout(tbState.autoTimer);
+  }
+});
+
+tbHost.addEventListener('mouseout', (e) => {
+  const fromCap = e.target.closest('.pen-capsule.expanded');
+  const toCap = e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest('.pen-capsule.expanded');
+  if (fromCap && fromCap !== toCap) {
+    tbState.hoveringCapsule = false;
+    scheduleAutoCollapse();
+  }
+});
+
+document.getElementById('tbThemeGroup').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-theme]');
+  if (!b) return;
+  tbState.theme = b.dataset.theme;
+  e.currentTarget.querySelectorAll('.ctrl-btn').forEach(x => x.classList.toggle('active', x === b));
+  syncToolbarDOM();
+});
+
+document.getElementById('tbBoardRed').addEventListener('click', () => {
+  tbState.activeTool = 'pen';
+  tbState.penColor = tbState.penColor === '#E52521' ? '#1B1B1B' : '#E52521';
+  tbState.expandedTool = 'pen';
+  syncToolbarDOM();
+  scheduleAutoCollapse();
+  tbStatus.textContent = `板键切${tbState.penColor === '#E52521' ? '红' : '黑'}笔：自动向右展开 5 秒后收起。`;
+});
+
+document.getElementById('tbBoardHl').addEventListener('click', () => {
+  tbState.activeTool = 'hl';
+  tbState.expandedTool = 'hl';
+  syncToolbarDOM();
+  scheduleAutoCollapse();
+  tbStatus.textContent = '板键切荧光笔：自动向右展开 5 秒后收起。';
+});
+
+document.getElementById('tbBackFromOther').addEventListener('click', () => {
+  tbState.activeTool = 'pen';
+  tbState.expandedTool = null;
+  syncToolbarDOM();
+  clearTimeout(tbState.autoTimer);
+  tbStatus.textContent = '从橡皮/套索/贴图回到笔：保持 36×36 收起，不打扰书写。';
+});
+
+renderInteractiveToolbar();
+</script>
+</body>
+</html>

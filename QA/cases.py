@@ -104,6 +104,10 @@ def tb(s): return ' '.join(re.findall(r'tabs\[([^\]]*)\]',s))+(' '+m.group(1) if
 def tabs(*want): return both(seq(tb,list(want)),lambda r,o:ex(' drop ' not in states(o)[-1],'overlay left behind'))
 def wd(s): return [(round(int(w)/2278,2),round(float(p))) for w,p in re.findall(r'v\d\*?\(tool=\d* uni=\d (\d+)x\d+ pan=(\S+?),',s)]   # share of the window, left margin
 # cells of the layout bar at the top of the screen: L/R half, big and small; 3 = one note window, 4 = two of them and the whole cell
+# The pen as Windows reports it. A pen that slid into the other window used to keep an arrow, even while writing.
+def ink(n,y='.4'): return f"ptr down {n}:.5,{y}\n"+"".join(f"ptr drag {n}:.{50+i},{y}\n" for i in range(1,6))+f"ptr up {n}:.55,{y}\n"
+def slide(a,b,leavefirst): return "border\n"+"".join([f"ptr leave {a}:.0,.4\n",f"ptr enter {b}:.95,.4\n"][::1 if leavefirst else -1])+f"ptr move {b}:.9,.4 60\nshown\nborder\nptr move {b}:.8,.4 60\nshown\n"
+def shown(*want): return lambda r,o:(lambda g:ex(g==list(want),f'pointers {g} want {list(want)}'))([l.split()[1] for l in o.split('\n') if l.startswith('  shown ')])
 GL,GR,GBL,GSR,GSL,GBR=[f'G:{x},61' for x in (1101,1168,1256,1322,1379,1445)]
 HL,HR,HBL,HSR,HSL,HBR,HALL=[f'G:{x},61' for x in (1029,1096,1184,1250,1307,1373,1494)]
 def tear(tab,to,kind='pen'): return f"{kind} t:{tab} {to}\nwait 900\nwindows\n"
@@ -306,6 +310,11 @@ def tip(r,o):   # the arms are 28 screen pixels long, so their ends depend on th
 sc('shape-sharp-arrow',FIT+PICK('arrow')+"pen d:200,300 d:400,300\nwait 100\nsnap a\n",tip)
 MANY="gap 8\n"+''.join(f"pen d:{180+(i%12)*30},{640+i//12*30} d:{195+(i%12)*30},{640+i//12*30}\n" for i in range(104))+"gap 60\nwait 200\n"
 sc('shape-full',FIT+MANY+PICK('rect')+"pen d:200,300 d:300,400\n"+URU,both(count(dict(a=105,b=104,c=105)),lambda r,o:ex(not any(q['y0']<600 for q in inks(r,'b')),'the wrong stroke went')))
+HOVER=O2+tear('QaB',GL)+"wait 300\nptr enter QaA:.5,.4\nptr move QaA:.5,.4\nptr move QaA:.5,.41 200\nshown\n"+ink('QaA')+"ptr move QaA:.4,.4 60\nshown\n"
+for k in (0,1): sc(f'pen-cross{k}',HOVER+slide('QaA','QaB',k)+ink('QaB')+"shown\n"+slide('QaB','QaA',1-k)+"snap end\n",shown(*['dot']*7),**two)
+sc('pen-bar',HOVER+"ptr move QaA:.4,-.03 60\nshown\nptr move QaA:.4,.1 60\nshown\nborder\nptr move QaA:.4,.2 60\nshown\n",shown('dot','dot','arrow','dot','dot'),**two)
+sc('pen-eraser',HOVER+"use QaA\nwait 200\nfire tool.eraser\nwait 200\nptr move QaA:.4,.3 60\nshown\nfire tool.pen\nwait 200\nptr move QaA:.4,.35 60\nshown\n",lambda r,o:(lambda g:ex(g[2]!='dot' and g[3]=='dot',f'pointers {g}'))([l.split()[1] for l in o.split('\n') if l.startswith('  shown ')]),**two)
+
 SY="pencursor 1\npenmouse 1\n"
 sc('shape-synth',SY+PICK('rect')+"pen d:200,300 d:300,400\n"+URU,both(boxed('a',200,300,300,400),count(dict(a=1,b=0,c=1))))
 # shapes: hold still

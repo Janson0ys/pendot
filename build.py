@@ -15,7 +15,7 @@ def compile_plugin(out):
     for f in [*P.glob('*.h'),P/'pendot.cpp']:
         if 'Q_OBJECT' in f.read_text('utf8'):
             subprocess.run([D/'share/qt6/bin/moc.exe',*INC,f.name,'-o',f.stem+'.moc'],cwd=P,env=ENV,check=True)
-    subprocess.run([LL/'clang++.exe',*FLAGS,'-shared',*INC,'pendot.cpp',f"-L{D/'lib'}",'-lQt6Widgets','-lQt6Gui','-lQt6Core','-luser32','-o',str(out)],cwd=P,env=ENV,check=True)
+    subprocess.run([LL/'clang++.exe',*FLAGS,'-shared',*INC,'pendot.cpp',f"-L{D/'lib'}",'-lQt6Widgets','-lQt6Gui','-lQt6Core','-luser32','-lgdi32','-o',str(out)],cwd=P,env=ENV,check=True)
     print('built',out,out.stat().st_size)
 LAUNCHER='SpeedyNote 圆点试用.exe'
 DLL=P/'plugins'/'generic'/'snpendot.dll'

@@ -40,7 +40,7 @@ def probe():
     e=dict(os.environ,PATH=f"{app};{ll};{os.environ['PATH']}")
     inc=[f'-I{I}']+[f'-I{I/m}{x}' for m in ('QtCore','QtGui','QtWidgets') for x in ('',r'\6.12.1',r'\6.12.1'+'\\'+m)]
     subprocess.run([D/'share/qt6/bin/moc.exe',*inc,'probe.cpp','-o',Q/'probe'/'probe.moc'],cwd=Q,env=e,check=True)
-    subprocess.run([ll/'clang++.exe','-std=c++20','-w','-O2','-DQT_NO_DEBUG','-DWINVER=0x0A00','-D_WIN32_WINNT=0x0A00','-fno-exceptions','-fno-rtti','-Wl,-s','-shared',*inc,f"-I{Q/'probe'}",'probe.cpp',f"-L{D/'lib'}",'-lQt6Widgets','-lQt6Gui','-lQt6Core','-luser32','-o',o/'qaprobe.dll'],cwd=Q,env=e,check=True)
+    subprocess.run([ll/'clang++.exe','-std=c++20','-w','-O2','-DQT_NO_DEBUG','-DWINVER=0x0A00','-D_WIN32_WINNT=0x0A00','-fno-exceptions','-fno-rtti','-Wl,-s','-shared',*inc,f"-I{Q/'probe'}",'probe.cpp',f"-L{D/'lib'}",'-lQt6Widgets','-lQt6Gui','-lQt6Core','-luser32','-lgdi32','-o',o/'qaprobe.dll'],cwd=Q,env=e,check=True)
 if sys.argv[1:]==['probe']: shutil.rmtree(Q/'probe',True);probe()
 else:
     clean()

@@ -31,6 +31,17 @@ static int patchImport(const wchar_t *mod,const char *name,void *fn){
     }
     return n;
 }
+// A Windows Ink pen, as Windows itself reports it: pointer messages with our own pen behind the id.
+constexpr UINT32 PTR=0x7a1;
+static POINTER_PEN_INFO ptr={};
+static BOOL WINAPI ptrType(UINT32 id,POINTER_INPUT_TYPE *t){if(id!=PTR)return GetPointerType(id,t);*t=PT_PEN;return TRUE;}
+static BOOL WINAPI ptrInfo(UINT32 id,POINTER_PEN_INFO *p){if(id!=PTR)return GetPointerPenInfo(id,p);*p=ptr;return TRUE;}
+static BOOL WINAPI ptrRects(HANDLE,RECT *a,RECT *b){*a=*b={0,0,10000,10000};return TRUE;}
+// Windows answers at once when the mouse is not over the window yet: the pen's message comes before its cursor.
+static BOOL WINAPI trackMouse(LPTRACKMOUSEEVENT t){
+    RECT r;if((t->dwFlags&TME_LEAVE)&&GetWindowRect(t->hwndTrack,&r)&&!PtInRect(&r,fake))PostMessageW(t->hwndTrack,WM_MOUSELEAVE,0,0);
+    return TRUE;}
+#include "../native.h"
 #include "shelfprobe.h"
 class Probe final:public QObject{
     Q_OBJECT
@@ -341,6 +352,35 @@ class Probe final:public QObject{
         if(c=="scheme"){QGuiApplication::styleHints()->setColorScheme(a[0]=="dark"?Qt::ColorScheme::Dark:Qt::ColorScheme::Light);return gap*4;}
         if(c=="lineedit"){auto *e=new QLineEdit(m);e->setObjectName("QAEdit");e->show();e->setFocus();return gap;}
         if(c=="lineeditoff"){delete m->findChild<QLineEdit*>("QAEdit");return gap;}
+        if(c=="nat"){   // the host's own functions, as native.h calls them
+            QWidget *v=cur();auto *d=Native::document(v);const int n=a.value(1).toInt();
+            if(a[0]=="ready")log(QString("  nat ready %1").arg(Native::ready()));
+            if(a[0]=="info"){auto *p=Native::page(d,n);log(QString("  nat page %1 id %2 loaded %3 mark %4 keys %5 at %6").arg(n).arg(Native::pageId(d,n).left(8)).arg(Native::isPageLoaded(d,n)).arg(Native::hasBookmark(d,n)).arg(Native::pageJson(p).keys().join(",").left(150)).arg(Native::pageIndex(d,Native::pageId(d,n))));}
+            if(a[0]=="mark"){Native::setBookmark(d,n,!Native::hasBookmark(d,n));log(QString("  nat mark %1 %2").arg(n).arg(Native::hasBookmark(d,n)));}
+            if(a[0]=="self"){log(QString("  nat self %1").arg(Native::importPages(v,d,{Native::pageId(d,0),Native::pageId(d,1)},n)));Native::refreshAfterImport(m,v,n);}
+            if(a[0]=="disk"){QElapsedTimer t;t.start();auto s=Native::load(dir+"/"+a[2]);log(QString("  nat load %1").arg(bool(s)));if(s){log(QString("  nat disk %1").arg(Native::importPages(v,s.get(),{Native::pageId(s.get(),0),Native::pageId(s.get(),1)},n)));s.reset();Native::refreshAfterImport(m,v,n);log("  nat ms "+QString::number(t.elapsed()));}}
+            if(a[0]=="pdf"){QElapsedTimer t;t.start();auto r=Native::exportPdf(d,{dir+"/"+a[2],a[1]});log(QString("  nat pdf %1 [%2] pages %3 bytes %4 ms %5").arg(r.ok).arg(r.error).arg(r.pages).arg(r.bytes).arg(t.elapsed()));}
+            return gap*3;}
+        if(c=="ptr"){   // ptr enter|move|down|drag|up|leave QaA:x,y   fractions of that window's sheet
+            static const int hooked=patchImport(L"qwindows.dll","GetPointerType",(void*)ptrType)+patchImport(L"qwindows.dll","GetPointerPenInfo",(void*)ptrInfo)+patchImport(L"qwindows.dll","GetPointerDeviceRects",(void*)ptrRects)+patchImport(L"qwindows.dll","TrackMouseEvent",(void*)trackMouse);
+            if(hooked!=4){log("  ERR ptr hooks "+QString::number(hooked));return 1;}
+            const auto name=a[1].section(':',0,0);const auto n=a[1].section(':',1).split(',');QWidget *w=nullptr,*sheet=nullptr;
+            for(auto *x:windows())for(auto &t:tabs(x))if(t.endsWith(name)&&!w)w=x;
+            if(w)for(auto *x:w->findChildren<QWidget*>())if(x->inherits("DocumentViewport")&&x->isVisible())sheet=x;
+            if(!sheet){log("  ERR no sheet "+name);return 1;}
+            const double R=w->devicePixelRatioF();const QPoint g=(QPointF(sheet->mapToGlobal(QPointF(n[0].toDouble()*sheet->width(),n[1].toDouble()*sheet->height())))*R).toPoint();
+            const bool contact=a[0]=="down"||a[0]=="drag";
+            ptr={};ptr.pointerInfo.pointerType=PT_PEN;ptr.pointerInfo.pointerId=PTR;ptr.pointerInfo.historyCount=1;ptr.pointerInfo.ptPixelLocation=ptr.pointerInfo.ptHimetricLocation={g.x(),g.y()};
+            ptr.penMask=PEN_MASK_PRESSURE;ptr.pressure=contact?600:0;
+            const UINT m=a[0]=="enter"?WM_POINTERENTER:a[0]=="leave"?WM_POINTERLEAVE:a[0]=="down"?WM_POINTERDOWN:a[0]=="up"?WM_POINTERUP:WM_POINTERUPDATE;
+            SendMessageW(HWND(w->winId()),m,MAKEWPARAM(PTR,contact?4:0),MAKELPARAM(g.x(),g.y()));
+            if(m!=WM_POINTERENTER&&m!=WM_POINTERLEAVE)fake={g.x(),g.y()};
+            return a.value(2).isEmpty()?30:a[2].toInt();}
+        if(c=="border"){SetCursor(LoadCursorA(nullptr,LPCSTR(IDC_ARROW)));return 1;}   // crossing a window's frame, where Windows sets its own
+        if(c=="shown"){   // the pointer Windows would really show
+            const auto h=GetCursor();ICONINFO info={};BITMAP bits={};if(h&&GetIconInfo(h,&info)){GetObjectW(info.hbmColor?info.hbmColor:info.hbmMask,sizeof bits,&bits);if(a.size()&&info.hbmColor)log(QString("  saved %1").arg(QImage::fromHBITMAP(info.hbmColor).save(dir+"/"+a[0]+".png")));DeleteObject(info.hbmMask);DeleteObject(info.hbmColor);}
+            QStringList u;for(auto *x:windows())for(auto *v:x->findChildren<QWidget*>())if(v->inherits("DocumentViewport")&&v->isVisible())u<<QString("%1:under=%2,cur=%3").arg(tabs(x).join("|")).arg(v->underMouse()).arg(int(v->cursor().shape()));
+            log(QString("  shown %1 %2x%3 %4").arg(!h?"none":bits.bmWidth>=32?"arrow":"dot").arg(bits.bmWidth).arg(bits.bmHeight).arg(u.join(" ")));return 1;}
         if(c=="lock"||c=="unlock"){static HANDLE mx=CreateMutexW(nullptr,FALSE,L"Local\\PenDotQAClip");if(c=="lock")WaitForSingleObject(mx,25000);else ReleaseMutex(mx);return 1;}
         if(c=="time"){static QElapsedTimer t;if(t.isValid())log("  ms "+QString::number(t.elapsed()));t.start();return 1;}
         if(c=="quit"){QTimer::singleShot(0,qApp,[]{QApplication::closeAllWindows();});return 1200;}
