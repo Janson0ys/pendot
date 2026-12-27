@@ -360,6 +360,14 @@ class Probe final:public QObject{
             if(a[0]=="self"){log(QString("  nat self %1").arg(Native::importPages(v,d,{Native::pageId(d,0),Native::pageId(d,1)},n)));Native::refreshAfterImport(m,v,n);}
             if(a[0]=="disk"){QElapsedTimer t;t.start();auto s=Native::load(dir+"/"+a[2]);log(QString("  nat load %1").arg(bool(s)));if(s){log(QString("  nat disk %1").arg(Native::importPages(v,s.get(),{Native::pageId(s.get(),0),Native::pageId(s.get(),1)},n)));s.reset();Native::refreshAfterImport(m,v,n);log("  nat ms "+QString::number(t.elapsed()));}}
             if(a[0]=="pdf"){QElapsedTimer t;t.start();auto r=Native::exportPdf(d,{dir+"/"+a[2],a[1]});log(QString("  nat pdf %1 [%2] pages %3 bytes %4 ms %5").arg(r.ok).arg(r.error).arg(r.pages).arg(r.bytes).arg(t.elapsed()));}
+            if(a[0]=="step"){Native::pushStep(v,n);log(QString("  nat step %1 top %2 redo %3").arg(n).arg(Native::topStep(v,false)).arg(Native::topStep(v,true)));}
+            if(a[0]=="bundle")log(QString("  nat bundled %1").arg(Native::bundleSources(d)));
+            if(a[0]=="top")log(QString("  nat top %1 redo %2").arg(Native::topStep(v,false)).arg(Native::topStep(v,true)));
+            if(a[0]=="source"){auto j=Native::pageJson(Native::page(d,n));auto *s=Native::pdfSource(d,j["pdfSourceId"].toString());log(QString("  nat source %1 bg %2 pdf %3 path %4 pages %5 bundled %6 [%7] map %8 primary %9").arg(n).arg(j["backgroundType"].toInt()).arg(j["pdfPageNumber"].toInt()).arg(s?QFileInfo(s->path).fileName():"-").arg(s?s->pages:0).arg(s?s->bundled:0).arg(s?s->bundledFile:"").arg(s?s->bundledPages.size():0).arg(s?s->primary:0));}
+            if(a[0]=="back"){   // take a page out and put it back 100 wider, with the second page of a PDF behind it
+                auto j=Native::pageJson(Native::page(d,n));auto t=Native::fromPdf("x",dir+"/"+a[2]);log(QString("  nat fromPdf %1").arg(bool(t)));
+                const auto id=Native::adoptSource(d,t.get(),{});t.reset();j["width"]=j["width"].toDouble()+100;j["backgroundType"]=1;j["pdfPageNumber"]=1;j["pdfSourceId"]=id;
+                Native::forgetObjects(v);log(QString("  nat back %1 %2 id %3").arg(Native::removePage(d,n)).arg(Native::restorePage(d,n,j)).arg(id.left(8)));Native::pushStep(v,7);Native::refreshAfterImport(m,v,n);}
             return gap*3;}
         if(c=="ptr"){   // ptr enter|move|down|drag|up|leave QaA:x,y   fractions of that window's sheet
             static const int hooked=patchImport(L"qwindows.dll","GetPointerType",(void*)ptrType)+patchImport(L"qwindows.dll","GetPointerPenInfo",(void*)ptrInfo)+patchImport(L"qwindows.dll","GetPointerDeviceRects",(void*)ptrRects)+patchImport(L"qwindows.dll","TrackMouseEvent",(void*)trackMouse);
