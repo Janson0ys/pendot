@@ -1,4 +1,5 @@
 #pragma once
+#include <QHash>
 #include <QJsonObject>
 #include <memory>
 #include <new>
@@ -64,6 +65,50 @@ inline ExportResult exportPdf(Document *d,const ExportOptions &o){
     auto result=at<ExportResult(void*,const ExportOptions&)>(0x35e7d0)(exporter,o);
     at<void(void*)>(0x35e560)(exporter);
     return result;
+}
+
+// ---- turning pages: the page is taken out and put back, changed, under the same id
+struct PdfSource {   // the host's own layout
+    QString id,path,relativePath,hash;
+    qint64 size;
+    int pages;
+    bool bundled;
+    QString bundledFile;       // a smaller copy in the note's folder that holds only the pages in use
+    QHash<int,int> bundledPages;
+    bool primary;
+};
+inline const PdfSource *pdfSource(const Document *d,const QString &id){return at<const PdfSource*(const Document*,const QString&)>(0xd99b0)(d,id);}
+inline Closed fromPdf(const QString &name,const QString &path){
+    struct Raw{Document *d;~Raw(){}};
+    return Closed(at<Raw(const QString&,const QString&)>(0xd9300)(name,path).d);
+}
+inline QString adoptSource(Document *to,Document *from,const QString &id){return at<QString(Document*,Document*,const QString&)>(0xecca0)(to,from,id);}
+// SpeedyNote copies the PDF pages in use into the note only when the note is closed. Until then they are read from
+// wherever they came from, which may be another note that is deleted meanwhile.
+inline int bundleSources(Document *d){return at<int(Document*,QString*)>(0xdfc80)(d,nullptr);}
+inline void keepSource(Document *d,const QString &id){at<void(Document*,const QString&)>(0xde800)(d,id);}   // for a step of undo
+inline bool removePage(Document *d,int i){return at<bool(Document*,int)>(0xea8f0)(d,i);}   // refuses the last one
+inline bool restorePage(Document *d,int i,const QJsonObject &json){return at<bool(Document*,int,const QJsonObject&)>(0xeabb0)(d,i,json);}
+inline void forgetObjects(QWidget *paper){at<void(QWidget*)>(0x138500)(paper);}   // before a page it may point into goes
+
+// A step of the host's undo history that does nothing but announce itself (pageStructureChangedByUndo) when it is
+// undone or redone. "Insert no pages", with our number in a field that kind of step does not use.
+constexpr int stepSize=0x3d8,insertPages=16;
+inline void pushStep(QWidget *paper,int number){
+    alignas(16) char step[stepSize]={};
+    at<void(void*)>(0x1487a0)(step);
+    auto *fields=reinterpret_cast<int*>(step);
+    fields[0]=insertPages;fields[1]=number;
+    at<void(QWidget*,const void*)>(0x135b60)(paper,step);
+    at<void(void*)>(0x148c10)(step);
+}
+inline int topStep(const QWidget *paper,bool redo){   // the number of the newest step, 0 when it is not one of ours
+    const auto *stack=reinterpret_cast<const char*>(paper)+(redo?0x2e8:0x2d0);
+    const char *steps=*reinterpret_cast<const char*const*>(stack+8);
+    const auto count=*reinterpret_cast<const qsizetype*>(stack+16);
+    if(!count)return 0;
+    const auto *fields=reinterpret_cast<const int*>(steps+(count-1)*stepSize);
+    return fields[0]==insertPages?fields[1]:0;
 }
 
 // ---- toolbar
