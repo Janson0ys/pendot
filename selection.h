@@ -305,15 +305,15 @@ class Selection final:public QObject {
         if(!allowed(win(),"navigation.next_page"))return at.value_or(view.center());
 
         // The hover cursor includes 6 px outside each edge. At low zoom that can swallow
-        // a whole gutter, so use the host's visiblePages and pageRect in document units.
-        const auto camera=Native::at<QRectF(const QWidget*)>(0x12fbe0)(v);
+        // a whole gutter, so use the host's own page rectangles.
+        const auto camera=Native::visibleRect(v);
         if(camera.isEmpty())return {};
         const qreal zoom=v->width()/camera.width();
-        const auto pages=Native::at<QVector<int>(const QWidget*)>(0x12fbf0)(v);
+        const auto pages=Native::visiblePages(v);
         QRectF best;
         qreal area=0;
         for(int i:pages){
-            const auto doc=Native::at<QRectF(const QWidget*,int)>(0x12f230)(v,i);
+            const auto doc=Native::pageRect(v,i);
             const QRectF sheet((doc.topLeft()-camera.topLeft())*zoom,doc.size()*zoom);
             const auto visible=sheet.intersected(view);
             if(visible.isEmpty())continue;
@@ -456,9 +456,9 @@ public:
         setObjectName("PenDotSelection");
         // A restored tab can already be on another page or using the marker before Show.
         if(Native::ready()){
-            page=Native::at<int(const QWidget*)>(0x1352c0)(v);
+            page=Native::currentPage(v);
             QScopedValueRollback<bool> lock(internal,true);
-            onTool(Native::at<ToolType(const QWidget*)>(0x144e0)(v));
+            onTool(Native::currentTool<ToolType>(v));
         }
         connect(v,SIGNAL(toolChanged(ToolType)),this,SLOT(onTool(ToolType)));
         connect(v,SIGNAL(lassoSelectionChanged(bool)),this,SLOT(onInk(bool)));
@@ -486,7 +486,7 @@ public:
         if(!obj->isWidgetType() || static_cast<QWidget*>(obj)->window()!=win ||
            QApplication::activePopupWidget() || QApplication::activeModalWidget() || editable())return false;
         auto *paper=activePaper(win);if(!paper)return false;
-        if(!Native::ready() || Native::at<bool(const QWidget*)>(0x1353a0)(paper))return false;   // inlineEditActive, even if focus moved to its format bar
+        if(!Native::ready() || Native::typing(paper))return false;
         auto *s=of(paper);
         if(paste ? !ClipboardImage::fresh() : !s->adjusting)return false;
         e->accept();

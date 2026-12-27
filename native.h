@@ -30,6 +30,14 @@ inline QString pageId(const Document *d,int i){return at<QString(const Document*
 inline int pageIndex(const Document *d,const QString &id){return at<int(const Document*,const QString&)>(0xe1790)(d,id);}
 inline QJsonObject pageJson(const Page *p){return at<QJsonObject(const Page*)>(0xc2cc0)(p);}
 
+// ---- what the sheet shows, in the note's own units
+inline int currentPage(const QWidget *paper){return at<int(const QWidget*)>(0x1352c0)(paper);}
+inline QRectF visibleRect(const QWidget *paper){return at<QRectF(const QWidget*)>(0x12fbe0)(paper);}
+inline QList<int> visiblePages(const QWidget *paper){return at<QList<int>(const QWidget*)>(0x12fbf0)(paper);}
+inline QRectF pageRect(const QWidget *paper,int i){return at<QRectF(const QWidget*,int)>(0x12f230)(paper,i);}
+template<class Tool> Tool currentTool(const QWidget *paper){return at<Tool(const QWidget*)>(0x144e0)(paper);}
+inline bool typing(const QWidget *paper){return at<bool(const QWidget*)>(0x1353a0)(paper);}   // in a text box, even when its format bar has the focus
+
 // A favourite. SpeedyNote keeps it with the page but leaves the page out of the next save unless it is marked.
 inline bool hasBookmark(const Document *d,int i){return at<bool(const Document*,int)>(0xf20e0)(d,i);}
 inline void setBookmark(Document *d,int i,bool on){
