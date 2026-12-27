@@ -4,7 +4,7 @@
 
 **这是个人做的非官方版本，和 SpeedyNote 的作者无关。** 圆点版出的问题请提到这里，不要去打扰原作者。
 
-> PenDot is an unofficial plugin for SpeedyNote 2.0.0-alpha1 on Windows x64. It adds a dot cursor for the pen, shapes and dashed lines, hold-to-tidy strokes, notebooks in separate windows, and a bookshelf with real folders. The interface and the manual are in Chinese only. The launcher currently expects a fixed folder layout, described below.
+> PenDot is an unofficial plugin for SpeedyNote 2.0.0-alpha1 on Windows x64. It adds a dot cursor for the pen, shapes and dashed lines, hold-to-tidy strokes, notebooks in separate windows, and a bookshelf with real folders. Install SpeedyNote first, unzip the package from Releases, and start the exe inside: it finds SpeedyNote by itself. The interface and the manual are in Chinese only.
 
 ## 加了什么
 
@@ -18,29 +18,21 @@
 
 详细用法见 [使用说明](使用说明.md)。
 
-## 现在能不能用
+## 怎么用
 
-目前只在作者自己的一台电脑上用过，别人的电脑上没有试过。
+1. 先装好 [SpeedyNote 2.0.0-alpha1](https://github.com/alpha-liu-01/SpeedyNote/releases/tag/v2.0.0-alpha1)，选 `amd64` 的安装程序。别的版本用不了。
+2. 到 [Releases](https://github.com/Janson0ys/pendot/releases) 下载 `PenDot-…-win-x64.zip`，**整个解压**到一个固定的文件夹。
+3. 退出正在运行的 SpeedyNote，双击 `SpeedyNote 圆点试用.exe`。它会自己找到 SpeedyNote，找不到时可以自己选位置。
 
-- 只支持 Windows x64 上的 **SpeedyNote 2.0.0-alpha1**。启动器会核对版本，对不上就不启动。
-- 启动器还不会自己找 SpeedyNote 装在哪，只认下面这种摆法：
+**第一次打开时，Windows 会提示“已保护你的电脑”。** 这个程序没有买签名证书，下载的人也少，所以会这样。源代码都在这里，愿意用的话点“更多信息”，再点“仍要运行”；不放心就自己编译。开着“智能应用控制”的电脑会直接拦下，没有这个按钮，官方的 SpeedyNote 安装程序也一样会被拦。
 
-```
-任意文件夹\
-├─ v2.0.0-alpha1\
-│  └─ {app}\            ← SpeedyNote 2.0.0-alpha1 的全部程序文件，文件夹就叫 {app}
-│     └─ speedynote.exe
-└─ PenDot\              ← 这个仓库
-   └─ SpeedyNote 圆点试用.exe
-```
+**不想用了**，直接打开原来的 SpeedyNote，或者删掉解压出来的文件夹。删之前看一眼书架左下角的路径，别把放在里面的笔记一起删了。新建的笔记默认存在 `D:\SpeedyNotes`，没有 D 盘就存在「文档」里的 `SpeedyNotes`。
 
-想试的话，先退出 SpeedyNote，再双击 `SpeedyNote 圆点试用.exe`。不想用了，直接打开原版，或者删掉 `PenDot` 文件夹。书架里新建的笔记默认存在 `D:\SpeedyNotes`，没有 D 盘就存在「文档」里，删插件不会删笔记。
-
-SpeedyNote 2.0 还是测试版，圆点版也很新，**重要的笔记请另外备份**。
+只支持 Windows x64。在一台全新的 Windows 11 虚拟机里从零装过，平时只有作者自己在用。SpeedyNote 2.0 还是测试版，圆点版也很新，**重要的笔记请另外备份**。
 
 ## 自己编译
 
-需要 Python 3，按上面的位置放好的 SpeedyNote，还有 `PenDot\sdk\` 里的两样东西：
+需要 Python 3、放在 `PenDot` 旁边的 SpeedyNote（`v2.0.0-alpha1\{app}\speedynote.exe`，`{app}` 就是文件夹的名字），还有 `PenDot\sdk\` 里的两样东西：
 
 - `sdk\clang64\`：MSYS2 的 `mingw-w64-clang-x86_64-qt6-base` 6.12.1
 - `sdk\llvm-mingw-*\`：[llvm-mingw](https://github.com/mstorsjo/llvm-mingw) 的 x86_64 ucrt 版
@@ -48,9 +40,10 @@ SpeedyNote 2.0 还是测试版，圆点版也很新，**重要的笔记请另外
 ```
 python -X utf8 build.py             # 编译到 build\
 python -X utf8 build.py --install   # 换上新插件，并重做启动器
+python -X utf8 build.py --pack 0.1  # 打成别人能下载的压缩包
 ```
 
-启动器只认和它一起做出来的那个插件，所以两个要一起换。`--install` 还会写到 `Select\plugins\generic\`，要先建好这个文件夹。自动测试的跑法见 [QA/说明.md](QA/说明.md)。
+启动器只认和它一起做出来的那个插件，所以两个要一起换。自动测试的跑法见 [QA/说明.md](QA/说明.md)。
 
 ## 谁写的
 

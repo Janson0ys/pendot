@@ -1,0 +1,22 @@
+﻿SpeedyNote 圆点版
+
+1. 先装好 SpeedyNote 2.0.0-alpha1，要 amd64 的 Windows 安装程序：
+   https://github.com/alpha-liu-01/SpeedyNote/releases/tag/v2.0.0-alpha1
+   已经装了就跳过。别的版本用不了。
+
+2. 把这个压缩包整个解压到一个固定的文件夹，以后不要单独挪动里面的文件。
+
+3. 关掉正在运行的 SpeedyNote（刚装完时它会自己打开），双击「SpeedyNote 圆点试用.exe」。
+   它会自己找到 SpeedyNote。找不到时会弹出窗口，可以自己选位置。
+   想放在桌面，就给它创建快捷方式。
+
+第一次打开时，Windows 会提示“已保护你的电脑”，因为这个程序没有买签名证书。
+源代码都在 https://github.com/Janson0ys/pendot 。愿意用的话点“更多信息”，再点“仍要运行”。
+不放心可以自己编译，或者不用。
+
+不想用了：直接打开原来的 SpeedyNote 就没有这些功能。要卸载就删掉这个文件夹。
+删之前看一眼书架左下角的路径，如果你把笔记放在了这个文件夹里，先挪出来。
+
+SpeedyNote 2.0 还是测试版，重要的笔记请另外备份。
+用法见「使用说明.md」，用记事本就能打开。
+这是个人做的非官方版本，有问题请到上面的 pendot 页面提，不要去找 SpeedyNote 的作者。
