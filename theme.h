@@ -150,12 +150,11 @@ class Theme {
             panes(top,c);
         }else if(w->inherits("Toolbar")){
             const auto hover=c.dark()?"#3a3c40":"#e6e8eb",selected=c.dark()?"#000000":"#ffffff";
-            for(const char *name:{"PenDotInclude","PenDotDash"})
-                if(auto *b=w->findChild<QCheckBox*>(name))style(b,QStringLiteral(
-                    "QCheckBox{font:13px 'Microsoft YaHei UI';spacing:0px;padding:0px 10px;background:transparent;color:%1;border:1px solid %2;border-radius:6px;}"
-                    "QCheckBox:checked{background:%3;color:%4;border-color:%5;}QCheckBox:hover:!checked{background:%6;}"
-                    "QCheckBox::indicator{width:0px;height:0px;border:none;image:none;background:transparent;}")
-                    .arg(c.quiet.name(),c.line.name(),selected,c.text.name(),c.accent.name(),hover));
+            if(auto *b=w->findChild<QCheckBox*>("PenDotInclude"))style(b,QStringLiteral(
+                "QCheckBox{font:13px 'Microsoft YaHei UI';spacing:0px;padding:0px 10px;background:transparent;color:%1;border:1px solid %2;border-radius:6px;}"
+                "QCheckBox:checked{background:%3;color:%4;border-color:%5;}QCheckBox:hover:!checked{background:%6;}"
+                "QCheckBox::indicator{width:0px;height:0px;border:none;image:none;background:transparent;}")
+                .arg(c.quiet.name(),c.line.name(),selected,c.text.name(),c.accent.name(),hover));
             if(auto *b=w->findChild<QAbstractButton*>("PenDotShape"))style(b,QStringLiteral(
                 "#PenDotShape{font:13px 'Microsoft YaHei UI';padding:0px;background:transparent;color:%1;border:1px solid transparent;border-radius:6px;}"
                 "#PenDotShape:hover{background:%2;}#PenDotShape:pressed{background:%3;}"

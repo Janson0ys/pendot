@@ -210,48 +210,7 @@ static QWidget *part(QWidget *scope,const char *type) {
 static void hint(const QString &s) {
     QToolTip::showText(QCursor::pos()+QPoint(8,12),s,nullptr,QRect(),2100);
 }
-class InsertPoint final : public QObject {
-    Q_OBJECT
-    QPointF pan;
-    bool havePan=false,modified=false;
-private slots:
-    void moved(QPointF pos) {pan=pos;havePan=true;}
-    void inserted() {modified=true;}
-public:
-    bool paste(QWidget *v,const QPointF &at,const QImage &image) {
-        auto *win=v->window();
-        if (win!=QApplication::activeWindow() || !v->isVisible() || !v->rect().contains(at.toPoint())
-            || v->childAt(at.toPoint()) || image.isNull()) return false;
-        using MO=QMetaObject;
-        if (!connect(v,SIGNAL(panChanged(QPointF)),this,SLOT(moved(QPointF)),Qt::DirectConnection) ||
-            !connect(v,SIGNAL(documentModified()),this,SLOT(inserted()),Qt::DirectConnection)) return false;
-        v->setFocus(Qt::OtherFocusReason);
-        if (!MO::invokeMethod(v,"scrollBy",Qt::DirectConnection,Q_ARG(QPointF,QPointF()),Q_ARG(bool,false)) || !havePan)
-            return false;
-        QPointF doc;
-        if (!MO::invokeMethod(v,"currentCenterPosition",Qt::DirectConnection,Q_RETURN_ARG(QPointF,doc)))return false;
-        const QPointF old=pan, center(v->width()*.5,v->height()*.5);
-        const qreal unit=(doc.x()-old.x())/center.x();
-        if (!qIsFinite(unit) || unit<=0) return false;
-        auto *cb=QGuiApplication::clipboard();
-        cb->setImage(image);
-        if (!cb->ownsClipboard() || !cb->mimeData() || !cb->mimeData()->hasImage())return false;
-        if (!runAction(win,"object.mode_image")) return false;
-        runAction(win,"object.mode_select");
-        // Paste uses the camera center. Shift and restore before returning to Qt's paint loop.
-        auto setPan=[&](const QPointF &p) {return MO::invokeMethod(v,"setPanOffset",Qt::DirectConnection,
-                                                    Q_ARG(QPointF,p),Q_ARG(bool,false));};
-        const QPointF desired=old+(at-center)*unit;
-        bool pasted=false;
-        if (setPan(desired)) {
-            modified=false;
-            pasted=cb->ownsClipboard() && runAction(win,"edit.paste") && modified;
-            setPan(old);
-        }
-        runAction(win,"tool.pen");
-        return pasted;
-    }
-};
+#include "selection.h"
 
 // Two transient tool windows, never installed over other programs while idle.
 class GrabLayer final : public QWidget {
@@ -282,7 +241,7 @@ class GrabLayer final : public QWidget {
             const auto image=clip;
             QTimer::singleShot(30,dest,[dest,image,point]{
                 if (!dest || !dest->isVisible())return;
-                if (!InsertPoint().paste(dest,point,image))hint(QStringLiteral("请回到笔记的纸面内重新截图"));
+                if (!Selection::of(dest)->capture(point,image))hint(QStringLiteral("请回到笔记的纸面内重新截图"));
             });
         }
     }
@@ -378,8 +337,6 @@ protected:
     }
 };
 
-static void toast(QWidget *,const QString &,int);
-static QWidget *activePaper(QWidget *);
 class Board {
     QElapsedTimer last;
     QPointer<QWidget> savedColor,lastSheet;
@@ -399,18 +356,23 @@ class Board {
         }
         if (last.isValid() && last.elapsed()<500 && lastSheet==v && savedColor) {
             last.invalidate();
-            if (runAction(win,"tool.pen") && choose(savedColor) && runAction(win,"tool.marker"))toast(win,QStringLiteral("荧光笔"),780);
+            if (runAction(win,"tool.pen") && choose(savedColor) && runAction(win,"tool.marker")){
+                openPenGroup(win);toast(win,QStringLiteral("荧光笔"),780);
+            }
             return;
         }
         last.invalidate();
         for(auto *button:win->findChildren<QAbstractButton*>()) {
             if(button->inherits("ToolButton") && button->toolTip().endsWith("(M)") && button->isChecked()){
-                runAction(win,"tool.pen");toast(win,QStringLiteral("钢笔"),780);return;
+                if(runAction(win,"tool.pen")){openPenGroup(win);toast(win,QStringLiteral("钢笔"),780);}
+                return;
             }
         }
         if (!red || !black || !selected) {hint(QStringLiteral("请在钢笔预设中保留红色和黑色"));return;}
         savedColor=selected;lastSheet=v;
-        if (runAction(win,"tool.pen") && choose(selected==red?black:red)){last.start(); toast(win,selected==red?QStringLiteral("黑笔"):QStringLiteral("红笔"),750);}
+        if (runAction(win,"tool.pen") && choose(selected==red?black:red)){
+            last.start();openPenGroup(win);toast(win,selected==red?QStringLiteral("黑笔"):QStringLiteral("红笔"),750);
+        }
     }
 public:
     bool handle(QObject *obj,QEvent *e) {
@@ -450,7 +412,6 @@ public:
         return true;
     }
 };
-#include "selection.h"
 #include "memory.h"
 #include "transfer.h"
 #include "tabdrag.h"
@@ -474,7 +435,7 @@ public:
         Theme::watch(obj,e);
         if(e->type()==QEvent::Show && obj->isWidgetType() && obj->inherits("Launcher"))
             Shelf::install(static_cast<QWidget*>(obj));
-        if (TabDrag::filter(e)||DrawBar::escape(obj,e)||handleSideKey(obj,e)||board.handle(obj,e))return true;
+        if (TabDrag::filter(e)||DrawBar::escape(obj,e)||handleSideKey(obj,e)||board.handle(obj,e)||Selection::shortcut(obj,e))return true;
         if(e->type()==QEvent::Show && obj->isWidgetType() && obj->inherits("MainWindow")) {
             auto *w=static_cast<QWidget*>(obj);
             if(!w->findChild<QObject*>("PenDotWindowMemory",Qt::FindDirectChildrenOnly)){

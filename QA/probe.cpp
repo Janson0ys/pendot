@@ -208,6 +208,11 @@ class Probe final:public QObject{
             out.save(dir+"/"+a[0]+".png");return gap;}
         if(c=="nonative"){QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);return 1;}
         if(c=="dialogtext"){auto *d=QApplication::activeModalWidget();auto *l=d?d->findChild<QLineEdit*>("fileNameEdit"):nullptr;if(l)l->setText(dir+"/"+a[0]);else log("  ERR no file dialog");return gap;}
+        // Colours and the solid/dashed switch are inside the pen in use, folded away until its icon is pressed.
+        static bool unfolding=false;
+        if(c=="pencolor"||(c=="click"&&(a[0]=="虚线"||a[0]=="实线")))if(auto *dash=m->findChild<QCheckBox*>("PenDotDash");dash&&!dash->isVisible()&&!unfolding)
+            for(auto *b:m->findChildren<QAbstractButton*>())if(b->inherits("ToolButton")&&b->isChecked()&&(b->toolTip().endsWith("(B)")||b->toolTip().endsWith("(M)"))){
+                b->click();QTimer::singleShot(250,b,[this,line]{unfolding=true;run(line);unfolding=false;});return gap+300;}
         if(c=="pencolor"){   // the n-th colour button of the pen, left to right
             QList<QWidget*> l;for(auto *b:m->findChildren<QWidget*>())if(b->inherits("ColorPresetButton")&&b->isVisible()&&QString(b->parentWidget()->metaObject()->className())=="PenSubToolbar")l<<b;
             std::sort(l.begin(),l.end(),[](QWidget*a,QWidget*b){return a->x()<b->x();});
@@ -256,7 +261,7 @@ class Probe final:public QObject{
             auto t=[](double x,double y){return QString("d:%1,%2").arg(x).arg(y);};
             return run((c=="rect"?"mouse ":"pen ")+QStringList{t(x,y),t(x+w,y),t(x+w,y+h),t(x,y+h),t(x,y+4)}.join(' '));}
         if(c=="menu"||c=="menuclick"){
-            QMenu *q=nullptr;for(auto *w:QApplication::topLevelWidgets())if(w->objectName()=="PenDotEdit"&&w->isVisible())q=qobject_cast<QMenu*>(w);
+            QMenu *q=nullptr;for(auto *w:QApplication::topLevelWidgets())if(w->objectName().startsWith("PenDot")&&w->isVisible()&&w->inherits("QMenu"))q=qobject_cast<QMenu*>(w);
             if(!q){log("  FAIL no menu");return gap;}
             if(a.isEmpty()){QStringList s;for(auto *x:q->actions())if(!x->isSeparator())s<<x->text()+(x->isEnabled()?"":"(off)");log(QString("  menu @%1,%2 ").arg(q->x()).arg(q->y())+s.join(" "));return 1;}
             for(auto *x:q->actions())if(x->objectName()=="pd."+a[0]){
@@ -272,6 +277,7 @@ class Probe final:public QObject{
         if(c=="wheel"){auto *w=cur();const QPointF p=QRectF(w->rect()).center();QWheelEvent e(p,w->mapToGlobal(p),QPoint(),QPoint(0,a[0].toInt()),Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);QApplication::sendEvent(w,&e);return gap;}
         if(c=="page"){QMetaObject::invokeMethod(cur(),"scrollToPage",Qt::DirectConnection,Q_ARG(int,a[0].toInt()));return gap*3;}
         if(c=="tab"){for(auto *b:m->findChildren<QTabBar*>())if(b->inherits("TabBar"))for(int i=0;i<b->count();i++)if(b->tabText(i).endsWith(a[0]))b->setCurrentIndex(i);return gap*3;}
+        if(c=="closetab"){for(auto *b:m->findChildren<QTabBar*>())if(b->inherits("TabBar"))for(int i=0;i<b->count();i++)if(b->tabText(i).endsWith(a[0])){QMetaObject::invokeMethod(b,"tabCloseRequested",Qt::DirectConnection,Q_ARG(int,i));return gap*4;}log("  ERR no tab "+a[0]);return gap;}
         if(c=="split"){for(auto *b:m->findChildren<QTabBar*>())if(b->inherits("TabBar"))for(int i=0;i<b->count();i++)if(b->tabText(i).endsWith(a[0])){QMetaObject::invokeMethod(b,"splitRequested",Qt::DirectConnection,Q_ARG(int,i));return gap*4;}return gap;}
         if(c=="ratio"){for(auto *b:m->findChildren<QSplitter*>())if(b->count()==2&&qobject_cast<QStackedWidget*>(b->widget(1))){int n=b->width();b->setSizes({int(n*a[0].toDouble()),n-int(n*a[0].toDouble())});QMetaObject::invokeMethod(b,"splitterMoved",Qt::DirectConnection,Q_ARG(int,1),Q_ARG(int,1));}return gap*3;}
         if(c=="open"){QProcess::startDetached(QCoreApplication::applicationFilePath(),{dir+"/"+a[0]});return 1500;}
@@ -352,6 +358,42 @@ class Probe final:public QObject{
         if(c=="scheme"){QGuiApplication::styleHints()->setColorScheme(a[0]=="dark"?Qt::ColorScheme::Dark:Qt::ColorScheme::Light);return gap*4;}
         if(c=="lineedit"){auto *e=new QLineEdit(m);e->setObjectName("QAEdit");e->show();e->setFocus();return gap;}
         if(c=="lineeditoff"){delete m->findChild<QLineEdit*>("QAEdit");return gap;}
+        if(c=="tools"){   // the four tools that open, and the solid/dashed switch: x from the left of the toolbar, width, what is shown
+            QWidget *bar=nullptr;for(auto *w:m->findChildren<QWidget*>())if(w->inherits("Toolbar"))bar=w;
+            QStringList s;QString at="-";auto *dash=m->findChild<QCheckBox*>("PenDotDash");
+            for(auto *w:bar->findChildren<QWidget*>())if(w->inherits("ExpandableToolButton")){
+                QAbstractButton *b=nullptr;QWidget *in=nullptr;
+                for(auto *k:w->findChildren<QWidget*>(QString(),Qt::FindDirectChildrenOnly)){if(k->inherits("ToolButton"))b=qobject_cast<QAbstractButton*>(k);else if(k->inherits("SubToolbar"))in=k;}
+                if(!b||!b->toolTip().endsWith(')'))continue;
+                const QString n=b->toolTip().right(2).left(1);if(dash&&w->isAncestorOf(dash))at=n;
+                s<<QString("%1%2:%3/%4/%5").arg(n).arg(b->isChecked()?"*":"").arg(w->mapTo(bar,QPoint()).x()).arg(w->width()).arg(in&&in->isVisible()?1:0);}
+            log("  tools "+s.join(" ")+QString(" dash=%1/%2/%3 bar=%4").arg(at).arg(dash&&dash->isVisible()).arg(dash&&dash->isChecked()).arg(bar->width()));return 1;}
+        if(c=="toolhover"){for(auto *b:m->findChildren<QAbstractButton*>())if(b->inherits("ToolButton")&&b->isVisible()&&b->toolTip().endsWith("("+a[0]+")")){raw(b,QRectF(b->rect()).center(),0,false);return gap;}return gap;}
+        if(c=="toolclick"){   // toolclick B pen|mouse : the icon of a tool, where it is on the screen
+            if(!m){log("  ERR no window");return gap;}for(auto *b:m->findChildren<QAbstractButton*>())if(b->inherits("ToolButton")&&b->isVisible()&&b->toolTip().endsWith("("+a[0]+")")){
+                const QPointF p=QRectF(b->rect()).center();const bool pen=a.value(1)=="pen";raw(b,p,0,pen);raw(b,p,1,pen);raw(b,p,2,pen);return gap;}
+            log("  ERR no tool "+a[0]);return gap;}
+        if(c=="clipfile"){   // clipfile a.png 120 80 #00aa00 : an image file copied in Explorer
+            QImage i(a[1].toInt(),a[2].toInt(),QImage::Format_RGB32);i.fill(QColor(a[3]));i.save(dir+"/"+a[0]);
+            auto *d=new QMimeData;d->setUrls({QUrl::fromLocalFile(dir+"/"+a[0])});QGuiApplication::clipboard()->setMimeData(d);return gap;}
+        if(c=="pagebar"){   // what the title row, the paste strip and the list show
+            QStringList s;for(auto *w:m->findChildren<QWidget*>())if((w->objectName().startsWith("PenDotPages")||w->objectName().startsWith("PenDotPageClip"))&&w->isVisible()){
+                auto *b=qobject_cast<QAbstractButton*>(w);auto *t=qobject_cast<QLabel*>(w);
+                s<<w->objectName().mid(6)+QString("=%1x%2").arg(w->width()).arg(w->height())+(b&&!b->isEnabled()?"(off)":"")+"'"+(b?b->text():t?t->text():"")+"'";}
+            log("  bar "+s.join(" "));
+            QListView *l=nullptr;for(auto *w:m->findChildren<QListView*>())if(w->inherits("PagePanelListView"))l=w;
+            QStringList h,k;for(int i=0;l&&i<l->model()->rowCount();++i)if(!l->isRowHidden(i))h<<QString::number(i+1);
+            QList<int> z;if(l)for(auto x:l->selectionModel()->selectedIndexes())z<<x.row()+1;std::sort(z.begin(),z.end());for(int i:z)k<<QString::number(i);
+            log(QString("  list shown=%1 picked=%2 mode=%3").arg(h.join(",")).arg(k.join(",")).arg(l&&l->selectionMode()==QListView::NoSelection?"pick":"read"));return 1;}
+        if(c=="thumb"){   // thumb 2 mark|more|body|badge pen|mouse : press on a page's thumbnail, pages from 1
+            QListView *l=nullptr;for(auto *w:m->findChildren<QListView*>())if(w->inherits("PagePanelListView"))l=w;
+            auto *o=m->findChild<QWidget*>("PenDotPageMarks");const int i=a[0].toInt()-1;if(!l||!o){log("  ERR no marks");return gap;}
+            l->scrollTo(l->model()->index(i,0),QListView::PositionAtTop);
+            const QRect cell=l->visualRect(l->model()->index(i,0));QRect z;QPointF p;
+            if(a[1]=="mark"||a[1]=="more"){if(!QMetaObject::invokeMethod(o,a[1]=="mark"?"markRect":"moreRect",Qt::DirectConnection,Q_RETURN_ARG(QRect,z),Q_ARG(int,i))||z.isEmpty()){log("  ERR no rect "+a[1]);return gap;}p=QRectF(z).center();}
+            else if(a[1]=="badge")p=QPointF(cell.x()+(cell.width()-l->sizeHintForIndex(l->model()->index(i,0)).width()+16)/2.+14,cell.y()+20);
+            else p=QRectF(cell).center();
+            const bool pen=a.value(2)=="pen";raw(l->viewport(),p,0,pen);raw(l->viewport(),p,1,pen);raw(l->viewport(),p,2,pen);return gap*2;}
         if(c=="nat"){   // the host's own functions, as native.h calls them
             QWidget *v=cur();auto *d=Native::document(v);const int n=a.value(1).toInt();
             if(a[0]=="ready")log(QString("  nat ready %1").arg(Native::ready()));

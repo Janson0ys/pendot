@@ -4,8 +4,16 @@
 #include <QToolButton>
 
 namespace ToolIcons {
-// Embedded from design/antigravity/toolbar so the plugin needs no loose assets.
+// Embedded from design/antigravity/toolbar and design/sidebar/icons so the plugin needs no loose assets.
 inline QByteArray source(const QString &name){
+    if(name=="line-solid")return R"svg(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
+  <line x1="3.5" y1="12" x2="20.5" y2="12" stroke="#000000" stroke-width="2" stroke-linecap="round"/>
+</svg>)svg";
+    if(name=="line-dashed")return R"svg(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
+  <line x1="3.5" y1="12" x2="7.5" y2="12" stroke="#000000" stroke-width="2" stroke-linecap="round"/>
+  <line x1="10" y1="12" x2="14" y2="12" stroke="#000000" stroke-width="2" stroke-linecap="round"/>
+  <line x1="16.5" y1="12" x2="20.5" y2="12" stroke="#000000" stroke-width="2" stroke-linecap="round"/>
+</svg>)svg";
     if(name=="shape")return R"svg(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
   <path d="M12.3 8.8 L9 3 L3 13.5 L8.5 13.5" fill="none" stroke="#000000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
   <circle cx="16" cy="16" r="4.5" fill="none" stroke="#000000" stroke-width="2"/>

@@ -1,5 +1,6 @@
 #pragma once
 #include "library.h"
+#include "motion.h"
 #include "shelficons.h"
 #include <QButtonGroup>
 #include <QCollator>
@@ -63,7 +64,10 @@ public:
 };
 // Dims the shelf behind a dialog, so a white card does not melt into white pages.
 class Veil final:public QWidget {
-    void paintEvent(QPaintEvent *)override{QPainter(this).fillRect(rect(),QColor(0,0,0,Colors::current().dark()?120:64));}
+    qreal opacity=0;
+    void paintEvent(QPaintEvent *)override{
+        QPainter(this).fillRect(rect(),QColor(0,0,0,qRound(opacity*(Colors::current().dark()?120:64))));
+    }
     bool eventFilter(QObject *o,QEvent *e)override{
         if(e->type()==QEvent::Resize)setGeometry(static_cast<QWidget*>(o)->rect());
         return false;
@@ -71,6 +75,7 @@ class Veil final:public QWidget {
 public:
     explicit Veil(QWidget *parent):QWidget(parent){
         parent->installEventFilter(this);setGeometry(parent->rect());show();
+        animate(this,"PenDotVeil",0,1,150,[this](qreal t){opacity=t;update();});
     }
 };
 
@@ -198,6 +203,10 @@ private:
     void changeEvent(QEvent *e)override{
         QDialog::changeEvent(e);
         if(e->type()==QEvent::ApplicationPaletteChange||e->type()==QEvent::PaletteChange)theme();
+    }
+    void showEvent(QShowEvent *e)override{
+        QDialog::showEvent(e);
+        if(!e->spontaneous())appear(this,150,6);
     }
     void paintEvent(QPaintEvent *)override{
         const auto c=Colors::current();
